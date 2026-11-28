@@ -20,6 +20,7 @@ from matchups import (
     get_matchup_label,
     roster_from_counts,
 )
+from sound_effects import is_sound_muted
 
 if TYPE_CHECKING:
     from pygame.font import Font
@@ -89,14 +90,10 @@ def _random_counts_for_cap(pop_cap: int, rng: random.Random) -> dict[str, int]:
 def _generate_simultaneous_random_teams(
     rng: random.Random,
 ) -> tuple[dict[str, int], dict[str, int], int, int]:
-    pop_a = int(rng.choice(RANDOM_BATTLE_POPULATIONS))
-    pop_b = int(rng.choice(RANDOM_BATTLE_POPULATIONS))
-    return (
-        _random_counts_for_cap(pop_a, rng),
-        _random_counts_for_cap(pop_b, rng),
-        pop_a,
-        pop_b,
-    )
+    shared_pop = int(rng.choice(RANDOM_BATTLE_POPULATIONS))
+    counts_a = _random_counts_for_cap(shared_pop, rng)
+    counts_b = _random_counts_for_cap(shared_pop, rng)
+    return counts_a, counts_b, shared_pop, shared_pop
 
 
 def _resolve_preset_counts(
@@ -122,8 +119,8 @@ def _resolve_preset_counts(
     cap = max(1, int(pop_cap))
 
     if key == RANDOM_MATCHUP_KEY or (c_a is None and c_b is None):
-        counts_a, counts_b, pop_a, pop_b = _generate_simultaneous_random_teams(rng)
-        return counts_a, counts_b, max(pop_a, pop_b)
+        counts_a, counts_b, pop_a, _ = _generate_simultaneous_random_teams(rng)
+        return counts_a, counts_b, pop_a
 
     base_a = {k: 0 for k in UNIT_ORDER}
     base_b = {k: 0 for k in UNIT_ORDER}
@@ -145,6 +142,7 @@ def run_start_menu(
     font_sub = pygame.font.SysFont("consolas", 16, bold=True)
     font_btn = pygame.font.SysFont("consolas", 18, bold=True)
     font_small = pygame.font.SysFont("consolas", 12, bold=True)
+    font_tiny = pygame.font.SysFont("consolas", 10, bold=True)
 
     resize_ignore_timer = 0.0
     bg.set_menu_terrain()
@@ -157,8 +155,9 @@ def run_start_menu(
         w, h = screen.get_size()
         mouse_pos = pygame.mouse.get_pos()
 
-        play_btn = pygame.Rect(w // 2 - 110, h // 2 - 8, 220, 44)
-        quit_btn = pygame.Rect(w // 2 - 110, h // 2 + 48, 220, 40)
+        box = pygame.Rect(w // 2 - 285, h // 2 - 155, 570, 294)
+        play_btn = pygame.Rect(w // 2 - 110, box.y + 104, 220, 44)
+        quit_btn = pygame.Rect(w // 2 - 110, box.y + 158, 220, 40)
 
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
@@ -188,13 +187,12 @@ def run_start_menu(
         veil.fill((8, 10, 16, 145))
         screen.blit(veil, (0, 0))
 
-        box = pygame.Rect(w // 2 - 270, h // 2 - 135, 540, 250)
         pygame.draw.rect(screen, (20, 23, 32), box, border_radius=12)
         pygame.draw.rect(screen, (246, 226, 146), box, width=2, border_radius=12)
 
         title_s = font_title.render("ARENA SIMULADOR", True, (248, 224, 132))
         screen.blit(
-            title_s, (box.centerx - title_s.get_width() // 2, box.y + 24)
+            title_s, (box.centerx - title_s.get_width() // 2, box.y + 20)
         )
 
         sub_s = font_sub.render(
@@ -202,7 +200,7 @@ def run_start_menu(
             True,
             (218, 222, 235),
         )
-        screen.blit(sub_s, (box.centerx - sub_s.get_width() // 2, box.y + 72))
+        screen.blit(sub_s, (box.centerx - sub_s.get_width() // 2, box.y + 66))
 
         p_col = (72, 168, 96) if play_btn.collidepoint(mouse_pos) else (52, 132, 72)
         pygame.draw.rect(screen, p_col, play_btn, border_radius=8)
@@ -230,6 +228,32 @@ def run_start_menu(
                 quit_btn.centerx - qt_s.get_width() // 2,
                 quit_btn.centery - qt_s.get_height() // 2,
             ),
+        )
+
+        warn_rect = pygame.Rect(box.x + 18, box.y + 214, box.w - 36, 56)
+        pygame.draw.rect(screen, (34, 24, 14), warn_rect, border_radius=8)
+        pygame.draw.rect(
+            screen, (240, 174, 54), warn_rect, width=1, border_radius=8
+        )
+        warn_line1 = _fit_text(
+            "AVISO: El sonido de combate puede ser fuerte.",
+            warn_rect.w - 20,
+            (font_small, font_tiny),
+            (255, 218, 96),
+        )
+        warn_line2 = _fit_text(
+            "Siléncialo o actívalo en partida con el botón de sonido o [V].",
+            warn_rect.w - 20,
+            (font_small, font_tiny),
+            (238, 232, 212),
+        )
+        screen.blit(
+            warn_line1,
+            (warn_rect.centerx - warn_line1.get_width() // 2, warn_rect.y + 9),
+        )
+        screen.blit(
+            warn_line2,
+            (warn_rect.centerx - warn_line2.get_width() // 2, warn_rect.y + 29),
         )
 
         hint_s = font_small.render(
@@ -315,8 +339,8 @@ def run_match_editor(
     def randomize_both_teams() -> None:
         nonlocal counts_a, counts_b, pop_cap, is_random_mode
         is_random_mode = True
-        counts_a, counts_b, pop_a, pop_b = _generate_simultaneous_random_teams(rng)
-        pop_cap = max(pop_a, pop_b)
+        counts_a, counts_b, pop_a, _ = _generate_simultaneous_random_teams(rng)
+        pop_cap = pop_a
 
     def clear_both_teams() -> None:
         nonlocal counts_a, counts_b, is_random_mode
@@ -814,12 +838,14 @@ def build_hud_buttons(
     speed_2 = pygame.Rect(speed_1.right + gap, top_y, 42, btn_h)
     speed_4 = pygame.Rect(speed_2.right + gap, top_y, 42, btn_h)
     restart = pygame.Rect(speed_4.right + 8, top_y, 92, btn_h)
+    mute = pygame.Rect(restart.right + 6, top_y, 114, btn_h)
 
     return {
         "speed_1": speed_1,
         "speed_2": speed_2,
         "speed_4": speed_4,
         "restart": restart,
+        "mute": mute,
     }
 
 
@@ -873,7 +899,7 @@ def draw_battle_hud(
     hud_text = (
         f"{time_str} | {state_str} | {terrain_str} | "
         f"A(Amarillo):{alive_a} vs B(Rojo):{alive_b} | "
-        "[P] Pausa [R] Reiniciar [T] Terreno [ESC] Editor"
+        "[P] Pausa [R] Reiniciar [T] Terreno [V] Silenciar [ESC] Editor"
     )
 
     bar_h = 26
@@ -933,7 +959,39 @@ def draw_battle_hud(
             ),
         )
 
-    left_controls_end = (restart_rect.right + 12) if restart_rect is not None else 150
+    muted = is_sound_muted()
+    mute_rect = btn_map.get("mute")
+    if mute_rect is not None:
+        hovered = mute_rect.collidepoint(mouse_pos)
+        if muted:
+            m_fill = (165, 54, 58) if hovered else (126, 40, 44)
+            m_border = (255, 185, 188)
+            m_text = "Sonido: OFF"
+        else:
+            m_fill = (52, 128, 82) if hovered else (36, 94, 60)
+            m_border = (182, 245, 204)
+            m_text = "Silenciar"
+        pygame.draw.rect(screen, m_fill, mute_rect, border_radius=4)
+        pygame.draw.rect(screen, m_border, mute_rect, width=1, border_radius=4)
+        m_lbl = _fit_text(
+            m_text,
+            max(36, mute_rect.w - 10),
+            (btn_font, pygame.font.SysFont("consolas", 11, bold=True)),
+            (250, 252, 252),
+        )
+        screen.blit(
+            m_lbl,
+            (
+                mute_rect.centerx - m_lbl.get_width() // 2,
+                mute_rect.centery - m_lbl.get_height() // 2,
+            ),
+        )
+
+    left_controls_end = (
+        (mute_rect.right + 12)
+        if mute_rect is not None
+        else ((restart_rect.right + 12) if restart_rect is not None else 150)
+    )
     info_w = min(290, max(160, sw - left_controls_end - 12))
     info_x = sw - info_w - 10
     if info_x < left_controls_end:
@@ -1177,7 +1235,7 @@ def draw_end_overlay(
             continue
         is_hover = rect.collidepoint(mouse_pos)
         fill = hover_col if is_hover else base_col
-        border = (245, 248, 252) if is_hover else (175, 188, 212)
+        border = (250, 252, 255) if is_hover else (175, 188, 212)
         pygame.draw.rect(screen, fill, rect, border_radius=6)
         pygame.draw.rect(screen, border, rect, width=1, border_radius=6)
         lbl = font_med.render(label_txt, True, (250, 252, 255))

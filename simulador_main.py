@@ -29,7 +29,7 @@ from matchups import (
     get_matchup_label,
     normalize_kind,
 )
-from sound_effects import init_sound_effects
+from sound_effects import init_sound_effects, toggle_sound_muted
 from ui_screens import (
     UNIT_ORDER,
     build_end_overlay_buttons,
@@ -532,6 +532,14 @@ def _run_combat_loop(
         screen = pygame.display.get_surface() or screen
         sw, sh = screen.get_size()
 
+        if bg.sync_screen_size(screen) or bg.ground_y != ground_y:
+            ground_y = bg.ground_y
+            for f in fighters_a + fighters_b:
+                if hasattr(f, "ground_y"):
+                    f.ground_y = ground_y
+                if hasattr(f, "pile_offset_y"):
+                    f.pile_offset_y = 0.0
+
         hud_buttons = build_hud_buttons(
             sw,
             paused=paused,
@@ -565,6 +573,8 @@ def _run_combat_loop(
                     return "restart"
                 elif event.key == pygame.K_m:
                     return "editor"
+                elif event.key == pygame.K_v:
+                    toggle_sound_muted()
                 elif event.key in (pygame.K_t, pygame.K_g):
                     ground_y = _apply_new_terrain(bg, rng, fighters_a, fighters_b)
                 elif event.key == pygame.K_1:
@@ -601,6 +611,8 @@ def _run_combat_loop(
                     if rect.collidepoint(mx, my):
                         if btn_id == "pause" and winner_team is None:
                             paused = not paused
+                        elif btn_id == "mute":
+                            toggle_sound_muted()
                         elif btn_id == "speed_1":
                             sim_speed = 1.0
                         elif btn_id == "speed_2":

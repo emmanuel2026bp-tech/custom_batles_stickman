@@ -135,7 +135,7 @@ GLOBAL_FIGHT_PRESETS: tuple[
     (
         "spearcher",
         "Spearcher",
-        {"sword": 0, "archidon": 10, "lanzatonio": 5, "ninja": 0},
+        {"sword": 0, "archidon": 12, "lanzatonio": 5, "ninja": 0},
         {"sword": 0, "archidon": 5, "lanzatonio": 8, "ninja": 0},
         35,
     ),

@@ -127,21 +127,25 @@ def generate_random_roster(
     return roster
 
 
-def generate_random_armies(
+def generate_balanced_random_armies(
     target_pop: int | None = None,
     rng: random.Random | None = None,
 ) -> tuple[list[str], list[str]]:
     rand = rng if rng is not None else random.Random()
-    pop_a = (
-        pick_random_population(rand) if target_pop is None else max(0, int(target_pop))
-    )
-    pop_b = (
+    shared_pop = (
         pick_random_population(rand) if target_pop is None else max(0, int(target_pop))
     )
     return (
-        generate_random_roster(target_pop=pop_a, rng=rand),
-        generate_random_roster(target_pop=pop_b, rng=rand),
+        generate_random_roster(target_pop=shared_pop, rng=rand),
+        generate_random_roster(target_pop=shared_pop, rng=rand),
     )
+
+
+def generate_random_armies(
+    target_pop: int | None = None,
+    rng: random.Random | None = None,
+) -> tuple[list[str], list[str]]:
+    return generate_balanced_random_armies(target_pop=target_pop, rng=rng)
 
 
 def get_matchup_armies(

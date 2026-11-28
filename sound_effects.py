@@ -7,7 +7,31 @@ from typing import Callable
 import pygame
 
 _SOUND_ENABLED: bool = False
+_SOUND_MUTED: bool = False
 _CACHE: dict[str, pygame.mixer.Sound] = {}
+
+
+def is_sound_muted() -> bool:
+    return _SOUND_MUTED
+
+
+def set_sound_muted(muted: bool) -> bool:
+    global _SOUND_MUTED
+    _SOUND_MUTED = bool(muted)
+    try:
+        if pygame.mixer.get_init():
+            if _SOUND_MUTED:
+                pygame.mixer.pause()
+                pygame.mixer.fadeout(40)
+            else:
+                pygame.mixer.unpause()
+    except Exception:
+        pass
+    return _SOUND_MUTED
+
+
+def toggle_sound_muted() -> bool:
+    return set_sound_muted(not _SOUND_MUTED)
 
 
 def init_sound_effects(sample_rate: int = 22050) -> bool:
@@ -93,6 +117,8 @@ def _play_cached(
     volume: float = 0.45,
     decay_rate: float = 6.0,
 ) -> None:
+    if _SOUND_MUTED:
+        return
     snd = _get_or_create(
         key, duration, generator, volume=volume, decay_rate=decay_rate
     )
@@ -103,8 +129,19 @@ def _play_cached(
             pass
 
 
+def _play_sound_obj(snd: pygame.mixer.Sound | None) -> None:
+    if _SOUND_MUTED or snd is None:
+        return
+    try:
+        snd.play()
+    except Exception:
+        pass
+
+
 def play_arrow_impact_sound() -> None:
     """Golpe de flecha de tono medio-claro (ni muy grave ni muy agudo)."""
+    if _SOUND_MUTED:
+        return
     rng = random.Random()
     pitch_shift = rng.uniform(0.93, 1.08)
 
@@ -123,11 +160,7 @@ def play_arrow_impact_sound() -> None:
         return math.tanh((body + snap + thump) * 1.25)
 
     snd = _build_custom_sound(0.10, _gen, volume=0.55, decay_rate=6.2)
-    if snd is not None:
-        try:
-            snd.play()
-        except Exception:
-            pass
+    _play_sound_obj(snd)
 
 
 def play_bow_draw_sound() -> None:
@@ -157,6 +190,8 @@ def play_shield_block_sound() -> None:
 
 def play_sword_clash_sound() -> None:
     """Golpe / choque de espada (unidad sword)."""
+    if _SOUND_MUTED:
+        return
     rng = random.Random()
     shift = rng.uniform(0.92, 1.12)
 
@@ -173,15 +208,13 @@ def play_sword_clash_sound() -> None:
         return math.tanh((math.sin(phase) * 0.72 + edge) * 1.2)
 
     snd = _build_custom_sound(0.09, _gen, volume=0.36, decay_rate=7.0)
-    if snd is not None:
-        try:
-            snd.play()
-        except Exception:
-            pass
+    _play_sound_obj(snd)
 
 
 def play_leap_attack_sound() -> None:
     """Ataque en salto de Sword."""
+    if _SOUND_MUTED:
+        return
     rng = random.Random()
     shift = rng.uniform(0.94, 1.08)
 
@@ -194,15 +227,13 @@ def play_leap_attack_sound() -> None:
         return math.tanh((math.sin(phase) * 0.72 + slam) * 1.35)
 
     snd = _build_custom_sound(0.12, _gen, volume=0.45, decay_rate=6.0)
-    if snd is not None:
-        try:
-            snd.play()
-        except Exception:
-            pass
+    _play_sound_obj(snd)
 
 
 def play_spear_thrust_sound() -> None:
     """Estocada / golpe de lanza (unidad lanzatonio)."""
+    if _SOUND_MUTED:
+        return
     rng = random.Random()
     shift = rng.uniform(0.92, 1.08)
 
@@ -219,11 +250,7 @@ def play_spear_thrust_sound() -> None:
         return math.tanh((math.sin(phase) * 0.78 + shaft) * 1.3)
 
     snd = _build_custom_sound(0.10, _gen, volume=0.40, decay_rate=6.4)
-    if snd is not None:
-        try:
-            snd.play()
-        except Exception:
-            pass
+    _play_sound_obj(snd)
 
 
 def play_shuriken_throw_sound() -> None:
@@ -241,6 +268,8 @@ def play_shuriken_throw_sound() -> None:
 
 def play_shuriken_impact_sound() -> None:
     """Golpe seco y rápido al impactar un shuriken."""
+    if _SOUND_MUTED:
+        return
     rng = random.Random()
     shift = rng.uniform(0.94, 1.10)
 
@@ -257,15 +286,13 @@ def play_shuriken_impact_sound() -> None:
         return math.tanh((math.sin(phase) * 0.72 + edge) * 1.25)
 
     snd = _build_custom_sound(0.08, _gen, volume=0.40, decay_rate=6.8)
-    if snd is not None:
-        try:
-            snd.play()
-        except Exception:
-            pass
+    _play_sound_obj(snd)
 
 
 def play_ninja_slash_sound() -> None:
     """Corte cuerpo a cuerpo rápido de Ninja."""
+    if _SOUND_MUTED:
+        return
     rng = random.Random()
     shift = rng.uniform(0.96, 1.14)
 
@@ -282,11 +309,7 @@ def play_ninja_slash_sound() -> None:
         return math.tanh((math.sin(phase) * 0.68 + whip) * 1.2)
 
     snd = _build_custom_sound(0.08, _gen, volume=0.35, decay_rate=7.2)
-    if snd is not None:
-        try:
-            snd.play()
-        except Exception:
-            pass
+    _play_sound_obj(snd)
 
 
 def play_ninja_dodge_sound() -> None:
