@@ -407,19 +407,61 @@ def _unstuck_edge_fighters(
                 f.facing = 1 if inward_dir > 0 else -1
 
 
+def _shift_entities_y(
+    delta_y: float,
+    new_ground_y: int,
+    fighters: list[Fighter],
+    particles: list[SplatterParticle],
+    stains: list[BloodPuddle],
+    pieces: list[LimbPiece],
+    arrows: list[ArrowProjectile],
+    shurikens: list[ShurikenProjectile],
+    popups: list[DamagePopup],
+) -> None:
+    """Actualiza ground_y y desplaza en Y a las entidades activas al cambiar el tamaño de pantalla."""
+    for f in fighters:
+        if hasattr(f, "ground_y"):
+            f.ground_y = new_ground_y
+        if hasattr(f, "y") and isinstance(getattr(f, "y"), (int, float)):
+            f.y += delta_y
+        if hasattr(f, "pile_offset_y"):
+            f.pile_offset_y = 0.0
+
+    for collection in (particles, stains, pieces, arrows, shurikens, popups):
+        for obj in collection:
+            if hasattr(obj, "y") and isinstance(getattr(obj, "y"), (int, float)):
+                obj.y += delta_y
+            if hasattr(obj, "ground_y") and isinstance(getattr(obj, "ground_y"), (int, float)):
+                obj.ground_y = new_ground_y
+
+
 def _apply_new_terrain(
     bg: ArenaBackground,
     rng: random.Random,
     fighters_a: list[Fighter],
     fighters_b: list[Fighter],
+    particles: list[SplatterParticle],
+    stains: list[BloodPuddle],
+    pieces: list[LimbPiece],
+    arrows: list[ArrowProjectile],
+    shurikens: list[ShurikenProjectile],
+    popups: list[DamagePopup],
 ) -> int:
+    old_ground_y = bg.ground_y
     bg.randomize_terrain(rng)
     new_ground_y = bg.ground_y
-    for f in fighters_a + fighters_b:
-        if hasattr(f, "ground_y"):
-            f.ground_y = new_ground_y
-        if hasattr(f, "pile_offset_y"):
-            f.pile_offset_y = 0.0
+    delta_y = float(new_ground_y - old_ground_y)
+    _shift_entities_y(
+        delta_y,
+        new_ground_y,
+        fighters_a + fighters_b,
+        particles,
+        stains,
+        pieces,
+        arrows,
+        shurikens,
+        popups,
+    )
     return new_ground_y
 
 
@@ -526,19 +568,34 @@ def _run_combat_loop(
     winner_team: str | None = None
     elapsed_time = 0.0
 
+    def _sync_screen_and_entities(target_screen: pygame.Surface) -> tuple[pygame.Surface, int, int, int]:
+        nonlocal ground_y, world_w
+        cur_screen = pygame.display.get_surface() or target_screen
+        prev_gy = ground_y
+        bg.sync_screen_size(cur_screen)
+        world_w = bg.world_w
+        new_gy = bg.ground_y
+        if new_gy != prev_gy:
+            delta_y = float(new_gy - prev_gy)
+            _shift_entities_y(
+                delta_y,
+                new_gy,
+                fighters_a + fighters_b,
+                particles,
+                stains,
+                pieces,
+                arrows,
+                shurikens,
+                popups,
+            )
+            ground_y = new_gy
+        cur_w, cur_h = cur_screen.get_size()
+        return cur_screen, cur_w, cur_h, ground_y
+
     while True:
         raw_dt = clock.tick(60) / 1000.0
         dt = min(0.05, max(0.0, raw_dt))
-        screen = pygame.display.get_surface() or screen
-        sw, sh = screen.get_size()
-
-        if bg.sync_screen_size(screen) or bg.ground_y != ground_y:
-            ground_y = bg.ground_y
-            for f in fighters_a + fighters_b:
-                if hasattr(f, "ground_y"):
-                    f.ground_y = ground_y
-                if hasattr(f, "pile_offset_y"):
-                    f.pile_offset_y = 0.0
+        screen, sw, sh, ground_y = _sync_screen_and_entities(screen)
 
         hud_buttons = build_hud_buttons(
             sw,
@@ -560,6 +617,8 @@ def _run_combat_loop(
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit(0)
+            if event.type == pygame.VIDEORESIZE:
+                screen, sw, sh, ground_y = _sync_screen_and_entities(screen)
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     if paused and winner_team is None:
@@ -575,8 +634,22 @@ def _run_combat_loop(
                     return "editor"
                 elif event.key == pygame.K_v:
                     toggle_sound_muted()
+                elif event.key == pygame.K_F11:
+                    pygame.display.toggle_fullscreen()
+                    screen, sw, sh, ground_y = _sync_screen_and_entities(screen)
                 elif event.key in (pygame.K_t, pygame.K_g):
-                    ground_y = _apply_new_terrain(bg, rng, fighters_a, fighters_b)
+                    ground_y = _apply_new_terrain(
+                        bg,
+                        rng,
+                        fighters_a,
+                        fighters_b,
+                        particles,
+                        stains,
+                        pieces,
+                        arrows,
+                        shurikens,
+                        popups,
+                    )
                 elif event.key == pygame.K_1:
                     sim_speed = 1.0
                 elif event.key == pygame.K_2:
