@@ -11,6 +11,15 @@ from combat_effects import (
     SplatterParticle,
 )
 from game_config import TEAM_COLORS, UNIT_STATS
+from sound_effects import (
+    play_crit_hit_sound,
+    play_leap_attack_sound,
+    play_ninja_dodge_sound,
+    play_ninja_slash_sound,
+    play_spear_thrust_sound,
+    play_sword_clash_sound,
+    play_unit_death_sound,
+)
 from unit_visuals import draw_fighter_visual
 
 if TYPE_CHECKING:
@@ -18,6 +27,7 @@ if TYPE_CHECKING:
 
 LEAP_POPUP_COLOR: tuple[int, int, int] = (255, 140, 24)
 CRIT_POPUP_COLOR: tuple[int, int, int] = (255, 132, 20)
+DODGE_POPUP_COLOR: tuple[int, int, int] = (140, 235, 255)
 
 
 class Fighter:
@@ -43,6 +53,7 @@ class Fighter:
         self.leap_damage_mult = float(cfg.get("leap_damage_mult", 1.40))
         self.crit_chance = float(cfg.get("crit_chance", 0.0))
         self.crit_damage_mult = float(cfg.get("crit_damage_mult", 1.35))
+        self.ninja_dodge_chance = float(cfg.get("dodge_chance", 0.18))
         self.color: tuple[int, int, int] = cfg["color"]
         self.team_color: tuple[int, int, int] = TEAM_COLORS.get(
             team, (255, 214, 54)
@@ -52,6 +63,7 @@ class Fighter:
         self.hit_flash = 0.0
         self.walk_phase = float(idx) * 0.7
         self.death_splattered = False
+        self.death_sound_played = False
         self.leap_timer = 0.0
         self.leap_duration = 0.28
         self.leap_height = 18.0
@@ -62,6 +74,19 @@ class Fighter:
     @property
     def alive(self) -> bool:
         return self.hp > 0
+
+    def notify_death_sound(self) -> None:
+        if not self.death_sound_played:
+            self.death_sound_played = True
+            play_unit_death_sound()
+
+    def try_ninja_dodge(self, rng: random.Random) -> bool:
+        if self.kind != "ninja" or self.ninja_dodge_chance <= 0.0:
+            return False
+        if rng.random() < self.ninja_dodge_chance:
+            play_ninja_dodge_sound()
+            return True
+        return False
 
     def compute_damage_against(
         self,
@@ -151,6 +176,7 @@ class Fighter:
         pieces: list[LimbPiece],
         rng: random.Random,
     ) -> None:
+        self.notify_death_sound()
         body_col = self.team_color
         steel_col = (222, 230, 242)
         heavy_steel_col = (188, 200, 218)
@@ -465,7 +491,6 @@ class Fighter:
         dist_to_target: float,
     ) -> None:
         _ = (allies, enemies, dist_to_target)
-        # Mantener siempre en el suelo al chocar para evitar que se eleven
         blend = min(1.0, dt * 16.0)
         self.pile_offset_y += (0.0 - self.pile_offset_y) * blend
 
@@ -486,6 +511,21 @@ class Fighter:
         front_lanz_x = min(a.x for a in lanzatonios)
         return max(next_x, front_lanz_x + buffer_px)
 
+    def _play_attack_sound(self) -> None:
+        if self.kind == "sword":
+            if self.last_attack_was_leap:
+                play_leap_attack_sound()
+            else:
+                play_sword_clash_sound()
+        elif self.kind == "lanzatonio":
+            play_spear_thrust_sound()
+            if self.last_attack_was_crit:
+                play_crit_hit_sound()
+        elif self.kind == "ninja":
+            play_ninja_slash_sound()
+            if self.last_attack_was_crit:
+                play_crit_hit_sound()
+
     def update(
         self,
         dt: float,
@@ -503,6 +543,7 @@ class Fighter:
         if not self.alive:
             if not self.death_splattered:
                 self.death_splattered = True
+                self.notify_death_sound()
                 self.spawn_splatter(particles, stains, rng, heavy=True)
                 self.spawn_dismantle_pieces(pieces, rng)
             return
@@ -542,6 +583,8 @@ class Fighter:
                 shuriken_dmg = self.compute_damage_against(
                     target, rng, damage_mult=self.shuriken_damage_mult
                 )
+                if self.last_attack_was_crit:
+                    play_crit_hit_sound()
                 shurikens.append(
                     ShurikenProjectile(
                         self.x + direction * 11.0,
@@ -587,6 +630,28 @@ class Fighter:
                         )
                     )
                 else:
+                    self._play_attack_sound()
+
+                    if target.try_ninja_dodge(rng):
+                        target.x = max(
+                            60.0,
+                            min(
+                                float(world_w - 60),
+                                target.x + direction * 10.0,
+                            ),
+                        )
+                        popups.append(
+                            DamagePopup(
+                                target.x + rng.uniform(-5.0, 5.0),
+                                float(target.ground_y - 46.0),
+                                "ESQUIVE!",
+                                DODGE_POPUP_COLOR,
+                                vx=rng.uniform(-24.0, 24.0),
+                                vy=-rng.uniform(75.0, 110.0),
+                            )
+                        )
+                        return
+
                     dmg_taken = min(target.hp, dmg)
                     target.hp = max(0, target.hp - dmg)
                     target.hit_flash = 0.14
@@ -614,6 +679,8 @@ class Fighter:
                         )
                     )
                     died = not target.alive
+                    if died:
+                        target.notify_death_sound()
                     target.spawn_splatter(particles, stains, rng, heavy=died)
                     if died and not target.death_splattered:
                         target.death_splattered = True

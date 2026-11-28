@@ -5,6 +5,11 @@ from typing import TYPE_CHECKING
 import pygame
 
 from game_config import TEAM_COLORS
+from sound_effects import (
+    play_arrow_impact_sound,
+    play_bow_draw_sound,
+    play_shield_block_sound,
+)
 
 if TYPE_CHECKING:
     from fighter import Fighter
@@ -304,6 +309,8 @@ class ArrowProjectile:
         self.intended_target = intended_target
         self.active = True
 
+        play_bow_draw_sound()
+
         dx = target_x - x
         dy = target_y - y
         flight_time = max(0.22, min(0.85, abs(dx) / 560.0))
@@ -323,8 +330,10 @@ class ArrowProjectile:
         rng: random.Random,
         ground_y: int,
     ) -> None:
-        if not self.active:
+        if not self.active or dt <= 0.0:
             return
+        prev_x = self.x
+        prev_y = self.y
         self.vy += self.gravity * dt
         self.x += self.vx * dt
         self.y += self.vy * dt
@@ -333,13 +342,24 @@ class ArrowProjectile:
             self.active = False
             return
 
+        mid_x = (prev_x + self.x) * 0.5
+        mid_y = (prev_y + self.y) * 0.5
+
         for enemy in enemies:
             if not enemy.alive:
                 continue
-            if abs(enemy.x - self.x) <= 14.0 and (enemy.ground_y - 46) <= self.y <= (
-                enemy.ground_y + 4
-            ):
+            hit_x = (
+                abs(enemy.x - self.x) <= 15.0
+                or abs(enemy.x - mid_x) <= 15.0
+                or (min(prev_x, self.x) - 10.0 <= enemy.x <= max(prev_x, self.x) + 10.0)
+            )
+            top_y = enemy.ground_y - 48.0
+            bot_y = enemy.ground_y + 5.0
+            hit_y = (top_y <= self.y <= bot_y) or (top_y <= mid_y <= bot_y)
+
+            if hit_x and hit_y:
                 if enemy.try_block_arrow_from_kind("archidon", rng):
+                    play_shield_block_sound()
                     self.active = False
                     enemy.hit_flash = 0.08
                     popups.append(
@@ -354,6 +374,21 @@ class ArrowProjectile:
                     )
                     return
 
+                if hasattr(enemy, "try_ninja_dodge") and enemy.try_ninja_dodge(rng):
+                    self.active = False
+                    popups.append(
+                        DamagePopup(
+                            enemy.x + rng.uniform(-5.0, 5.0),
+                            float(enemy.ground_y - 46.0),
+                            "ESQUIVE!",
+                            (140, 235, 255),
+                            vx=rng.uniform(-24.0, 24.0),
+                            vy=-rng.uniform(75.0, 105.0),
+                        )
+                    )
+                    return
+
+                play_arrow_impact_sound()
                 dmg_taken = min(enemy.hp, self.damage)
                 enemy.hp = max(0, enemy.hp - self.damage)
                 enemy.hit_flash = 0.14
@@ -368,6 +403,8 @@ class ArrowProjectile:
                     )
                 )
                 died = not enemy.alive
+                if died and hasattr(enemy, "notify_death_sound"):
+                    enemy.notify_death_sound()
                 enemy.spawn_splatter(particles, stains, rng, heavy=died)
                 if died and not enemy.death_splattered:
                     enemy.death_splattered = True
@@ -449,6 +486,20 @@ class ShurikenProjectile:
             if abs(enemy.x - self.x) <= 15.0 and (enemy.ground_y - 46) <= self.y <= (
                 enemy.ground_y + 4
             ):
+                if hasattr(enemy, "try_ninja_dodge") and enemy.try_ninja_dodge(rng):
+                    self.active = False
+                    popups.append(
+                        DamagePopup(
+                            enemy.x + rng.uniform(-5.0, 5.0),
+                            float(enemy.ground_y - 46.0),
+                            "ESQUIVE!",
+                            (140, 235, 255),
+                            vx=rng.uniform(-24.0, 24.0),
+                            vy=-rng.uniform(75.0, 105.0),
+                        )
+                    )
+                    return
+
                 dmg_taken = min(enemy.hp, self.damage)
                 enemy.hp = max(0, enemy.hp - self.damage)
                 enemy.hit_flash = 0.14
@@ -465,6 +516,8 @@ class ShurikenProjectile:
                     )
                 )
                 died = not enemy.alive
+                if died and hasattr(enemy, "notify_death_sound"):
+                    enemy.notify_death_sound()
                 enemy.spawn_splatter(particles, stains, rng, heavy=died)
                 if died and not enemy.death_splattered:
                     enemy.death_splattered = True

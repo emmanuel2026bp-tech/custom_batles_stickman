@@ -1,0 +1,338 @@
+from __future__ import annotations
+
+import math
+import random
+from typing import Callable
+
+import pygame
+
+_SOUND_ENABLED: bool = False
+_CACHE: dict[str, pygame.mixer.Sound] = {}
+
+
+def init_sound_effects(sample_rate: int = 22050) -> bool:
+    global _SOUND_ENABLED, _CACHE
+    _CACHE = {}
+    try:
+        if not pygame.mixer.get_init():
+            pygame.mixer.pre_init(
+                frequency=sample_rate, size=-16, channels=1, buffer=512
+            )
+            pygame.mixer.init()
+        _SOUND_ENABLED = pygame.mixer.get_init() is not None
+    except Exception:
+        _SOUND_ENABLED = False
+    return _SOUND_ENABLED
+
+
+def _ensure_mixer() -> tuple[bool, int, int]:
+    global _SOUND_ENABLED
+    if not _SOUND_ENABLED:
+        init_sound_effects()
+    info = pygame.mixer.get_init()
+    if not info:
+        return False, 22050, 1
+    freq, _, channels = info
+    return True, int(freq), max(1, int(channels))
+
+
+def _build_custom_sound(
+    duration: float,
+    generator: Callable[[float, float], float],
+    *,
+    volume: float = 0.45,
+    decay_rate: float = 6.0,
+) -> pygame.mixer.Sound | None:
+    """Genera un Sound en PCM de 16 bits a partir de `generator(t, pos)`."""
+    ok, sample_rate, channels = _ensure_mixer()
+    if not ok or duration <= 0.0:
+        return None
+
+    try:
+        import array
+
+        n_samples = max(1, int(sample_rate * duration))
+        buf = array.array("h")
+        for i in range(n_samples):
+            pos = i / max(1, n_samples - 1)
+            t = i / sample_rate
+            raw_val = generator(t, pos)
+            env = math.exp(-pos * decay_rate)
+            val = max(-0.95, min(0.95, raw_val * env * volume))
+            s_val = int(val * 32767.0)
+            for _ in range(channels):
+                buf.append(s_val)
+        return pygame.mixer.Sound(buffer=buf.tobytes())
+    except Exception:
+        return None
+
+
+def _get_or_create(
+    key: str,
+    duration: float,
+    generator: Callable[[float, float], float],
+    *,
+    volume: float = 0.45,
+    decay_rate: float = 6.0,
+) -> pygame.mixer.Sound | None:
+    if key in _CACHE:
+        return _CACHE[key]
+    snd = _build_custom_sound(
+        duration, generator, volume=volume, decay_rate=decay_rate
+    )
+    if snd is not None:
+        _CACHE[key] = snd
+    return snd
+
+
+def _play_cached(
+    key: str,
+    duration: float,
+    generator: Callable[[float, float], float],
+    *,
+    volume: float = 0.45,
+    decay_rate: float = 6.0,
+) -> None:
+    snd = _get_or_create(
+        key, duration, generator, volume=volume, decay_rate=decay_rate
+    )
+    if snd is not None:
+        try:
+            snd.play()
+        except Exception:
+            pass
+
+
+def play_arrow_impact_sound() -> None:
+    """Golpe de flecha de tono medio-claro (ni muy grave ni muy agudo)."""
+    rng = random.Random()
+    pitch_shift = rng.uniform(0.93, 1.08)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 360.0 * pitch_shift
+        f1 = 145.0 * pitch_shift
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.20) * (t * t))
+        body = math.sin(phase) * 0.74
+        snap = (
+            math.sin(2.0 * math.pi * (680.0 * pitch_shift) * t)
+            * math.exp(-t * 42.0)
+            * 0.36
+        )
+        thump = math.sin(2.0 * math.pi * (120.0 * pitch_shift) * t) * 0.25
+        return math.tanh((body + snap + thump) * 1.25)
+
+    snd = _build_custom_sound(0.10, _gen, volume=0.55, decay_rate=6.2)
+    if snd is not None:
+        try:
+            snd.play()
+        except Exception:
+            pass
+
+
+def play_bow_draw_sound() -> None:
+    """Sonido de disparo/tensión de arco de tono medio."""
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 290.0
+        f1 = 195.0
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.16) * (t * t))
+        return math.sin(phase) * 0.65 + math.sin(phase * 1.5) * 0.18
+
+    _play_cached("bow_draw_mid", 0.08, _gen, volume=0.35, decay_rate=5.5)
+
+
+def play_shield_block_sound() -> None:
+    """Bloqueo con escudo."""
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        phase = 2.0 * math.pi * (175.0 * t - 42.0 * t * t)
+        ring = math.sin(2.0 * math.pi * 410.0 * t) * math.exp(-t * 26.0) * 0.28
+        return math.tanh(math.sin(phase) * 1.45 + ring)
+
+    _play_cached("shield_block_mid", 0.10, _gen, volume=0.45, decay_rate=6.0)
+
+
+def play_sword_clash_sound() -> None:
+    """Golpe / choque de espada (unidad sword)."""
+    rng = random.Random()
+    shift = rng.uniform(0.92, 1.12)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 510.0 * shift
+        f1 = 205.0 * shift
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.16) * (t * t))
+        edge = (
+            math.sin(2.0 * math.pi * (920.0 * shift) * t)
+            * math.exp(-t * 48.0)
+            * 0.30
+        )
+        return math.tanh((math.sin(phase) * 0.72 + edge) * 1.2)
+
+    snd = _build_custom_sound(0.09, _gen, volume=0.36, decay_rate=7.0)
+    if snd is not None:
+        try:
+            snd.play()
+        except Exception:
+            pass
+
+
+def play_leap_attack_sound() -> None:
+    """Ataque en salto de Sword."""
+    rng = random.Random()
+    shift = rng.uniform(0.94, 1.08)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 320.0 * shift
+        f1 = 110.0 * shift
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.22) * (t * t))
+        slam = math.sin(2.0 * math.pi * (155.0 * shift) * t) * 0.45
+        return math.tanh((math.sin(phase) * 0.72 + slam) * 1.35)
+
+    snd = _build_custom_sound(0.12, _gen, volume=0.45, decay_rate=6.0)
+    if snd is not None:
+        try:
+            snd.play()
+        except Exception:
+            pass
+
+
+def play_spear_thrust_sound() -> None:
+    """Estocada / golpe de lanza (unidad lanzatonio)."""
+    rng = random.Random()
+    shift = rng.uniform(0.92, 1.08)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 250.0 * shift
+        f1 = 92.0 * shift
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.18) * (t * t))
+        shaft = (
+            math.sin(2.0 * math.pi * (460.0 * shift) * t)
+            * math.exp(-t * 35.0)
+            * 0.24
+        )
+        return math.tanh((math.sin(phase) * 0.78 + shaft) * 1.3)
+
+    snd = _build_custom_sound(0.10, _gen, volume=0.40, decay_rate=6.4)
+    if snd is not None:
+        try:
+            snd.play()
+        except Exception:
+            pass
+
+
+def play_shuriken_throw_sound() -> None:
+    """Lanzamiento de shuriken (unidad ninja)."""
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 620.0
+        f1 = 300.0
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.14) * (t * t))
+        return math.sin(phase) * 0.58 + math.sin(phase * 1.5) * 0.16
+
+    _play_cached("shuriken_throw_mid", 0.07, _gen, volume=0.30, decay_rate=7.5)
+
+
+def play_shuriken_impact_sound() -> None:
+    """Golpe seco y rápido al impactar un shuriken."""
+    rng = random.Random()
+    shift = rng.uniform(0.94, 1.10)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 460.0 * shift
+        f1 = 175.0 * shift
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.14) * (t * t))
+        edge = (
+            math.sin(2.0 * math.pi * (840.0 * shift) * t)
+            * math.exp(-t * 45.0)
+            * 0.32
+        )
+        return math.tanh((math.sin(phase) * 0.72 + edge) * 1.25)
+
+    snd = _build_custom_sound(0.08, _gen, volume=0.40, decay_rate=6.8)
+    if snd is not None:
+        try:
+            snd.play()
+        except Exception:
+            pass
+
+
+def play_ninja_slash_sound() -> None:
+    """Corte cuerpo a cuerpo rápido de Ninja."""
+    rng = random.Random()
+    shift = rng.uniform(0.96, 1.14)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 580.0 * shift
+        f1 = 235.0 * shift
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.14) * (t * t))
+        whip = (
+            math.sin(2.0 * math.pi * (980.0 * shift) * t)
+            * math.exp(-t * 50.0)
+            * 0.28
+        )
+        return math.tanh((math.sin(phase) * 0.68 + whip) * 1.2)
+
+    snd = _build_custom_sound(0.08, _gen, volume=0.35, decay_rate=7.2)
+    if snd is not None:
+        try:
+            snd.play()
+        except Exception:
+            pass
+
+
+def play_ninja_dodge_sound() -> None:
+    """Esquive ágil de Ninja."""
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        phase = 2.0 * math.pi * (240.0 * t + 95.0 * t * t)
+        return math.sin(phase) * 0.48
+
+    _play_cached("ninja_dodge_mid", 0.07, _gen, volume=0.28, decay_rate=6.8)
+
+
+def play_crit_hit_sound() -> None:
+    """Golpe crítico de Lanzatonio o Ninja."""
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 690.0
+        f1 = 260.0
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.16) * (t * t))
+        spark = (
+            math.sin(2.0 * math.pi * 1120.0 * t) * math.exp(-t * 45.0) * 0.35
+        )
+        return math.tanh((math.sin(phase) * 0.70 + spark) * 1.3)
+
+    _play_cached("crit_hit_mid", 0.10, _gen, volume=0.44, decay_rate=6.5)
+
+
+def play_melee_hit_sound() -> None:
+    """Impacto cuerpo a cuerpo genérico."""
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        phase = 2.0 * math.pi * (210.0 * t - 65.0 * t * t)
+        return math.tanh(math.sin(phase) * 1.35)
+
+    _play_cached("melee_hit_mid", 0.08, _gen, volume=0.34, decay_rate=6.5)
+
+
+def play_unit_death_sound() -> None:
+    """Caída / eliminación de unidad."""
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        phase = 2.0 * math.pi * (135.0 * t - 55.0 * t * t)
+        return math.tanh(math.sin(phase) * 1.45)
+
+    _play_cached("unit_death_mid", 0.16, _gen, volume=0.42, decay_rate=5.2)

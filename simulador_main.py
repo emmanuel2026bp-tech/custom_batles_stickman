@@ -29,6 +29,7 @@ from matchups import (
     get_matchup_label,
     normalize_kind,
 )
+from sound_effects import init_sound_effects
 from ui_screens import (
     UNIT_ORDER,
     build_end_overlay_buttons,
@@ -787,6 +788,7 @@ def _run_combat_loop(
 
 def run_auto_battle() -> None:
     pygame.init()
+    init_sound_effects()
     pygame.display.set_caption("Simulador de Batallas Stickman")
     screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.RESIZABLE)
     clock = pygame.time.Clock()
