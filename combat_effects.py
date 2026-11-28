@@ -9,6 +9,7 @@ from sound_effects import (
     play_arrow_impact_sound,
     play_bow_draw_sound,
     play_shield_block_sound,
+    play_shuriken_impact_sound,
 )
 
 if TYPE_CHECKING:
@@ -500,6 +501,7 @@ class ShurikenProjectile:
                     )
                     return
 
+                play_shuriken_impact_sound()
                 dmg_taken = min(enemy.hp, self.damage)
                 enemy.hp = max(0, enemy.hp - self.damage)
                 enemy.hit_flash = 0.14

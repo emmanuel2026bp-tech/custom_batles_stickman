@@ -16,6 +16,7 @@ from sound_effects import (
     play_leap_attack_sound,
     play_ninja_dodge_sound,
     play_ninja_slash_sound,
+    play_shuriken_throw_sound,
     play_spear_thrust_sound,
     play_sword_clash_sound,
     play_unit_death_sound,
@@ -585,6 +586,7 @@ class Fighter:
                 )
                 if self.last_attack_was_crit:
                     play_crit_hit_sound()
+                play_shuriken_throw_sound()
                 shurikens.append(
                     ShurikenProjectile(
                         self.x + direction * 11.0,

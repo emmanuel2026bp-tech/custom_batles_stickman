@@ -9,6 +9,7 @@ import pygame
 _SOUND_ENABLED: bool = False
 _SOUND_MUTED: bool = False
 _CACHE: dict[str, pygame.mixer.Sound] = {}
+_SFX_RNG: random.Random = random.Random()
 
 
 def is_sound_muted() -> bool:
@@ -142,8 +143,7 @@ def play_arrow_impact_sound() -> None:
     """Golpe de flecha de tono medio-claro (ni muy grave ni muy agudo)."""
     if _SOUND_MUTED:
         return
-    rng = random.Random()
-    pitch_shift = rng.uniform(0.93, 1.08)
+    pitch_shift = _SFX_RNG.uniform(0.93, 1.08)
 
     def _gen(t: float, pos: float) -> float:
         _ = pos
@@ -192,8 +192,7 @@ def play_sword_clash_sound() -> None:
     """Golpe / choque de espada (unidad sword)."""
     if _SOUND_MUTED:
         return
-    rng = random.Random()
-    shift = rng.uniform(0.92, 1.12)
+    shift = _SFX_RNG.uniform(0.92, 1.12)
 
     def _gen(t: float, pos: float) -> float:
         _ = pos
@@ -215,8 +214,7 @@ def play_leap_attack_sound() -> None:
     """Ataque en salto de Sword."""
     if _SOUND_MUTED:
         return
-    rng = random.Random()
-    shift = rng.uniform(0.94, 1.08)
+    shift = _SFX_RNG.uniform(0.94, 1.08)
 
     def _gen(t: float, pos: float) -> float:
         _ = pos
@@ -234,8 +232,7 @@ def play_spear_thrust_sound() -> None:
     """Estocada / golpe de lanza (unidad lanzatonio)."""
     if _SOUND_MUTED:
         return
-    rng = random.Random()
-    shift = rng.uniform(0.92, 1.08)
+    shift = _SFX_RNG.uniform(0.92, 1.08)
 
     def _gen(t: float, pos: float) -> float:
         _ = pos
@@ -270,8 +267,7 @@ def play_shuriken_impact_sound() -> None:
     """Golpe seco y rápido al impactar un shuriken."""
     if _SOUND_MUTED:
         return
-    rng = random.Random()
-    shift = rng.uniform(0.94, 1.10)
+    shift = _SFX_RNG.uniform(0.94, 1.10)
 
     def _gen(t: float, pos: float) -> float:
         _ = pos
@@ -293,8 +289,7 @@ def play_ninja_slash_sound() -> None:
     """Corte cuerpo a cuerpo rápido de Ninja."""
     if _SOUND_MUTED:
         return
-    rng = random.Random()
-    shift = rng.uniform(0.96, 1.14)
+    shift = _SFX_RNG.uniform(0.96, 1.14)
 
     def _gen(t: float, pos: float) -> float:
         _ = pos
