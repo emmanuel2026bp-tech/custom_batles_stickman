@@ -5,7 +5,7 @@ ARENA_WORLD_WIDTH = 2400
 
 # Poblaciones aleatorias simultáneas por equipo en Batalla Random
 RANDOM_BATTLE_POPULATIONS: tuple[int, ...] = (
-    12,
+    10,
     20,
     30,
     40,
