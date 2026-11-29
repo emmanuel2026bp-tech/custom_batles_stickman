@@ -85,7 +85,6 @@ def draw_shadowrath_visual(
     blade_col = (255, 255, 255) if flash else (228, 236, 248)
     band_col = (255, 255, 255) if flash else team_color
 
-    # Misma altura que un sword, pero trazos delgados y esbeltos
     stride = math.sin(walk_phase) * 7.0
     bob = abs(math.cos(walk_phase)) * 2.0
 
@@ -96,7 +95,6 @@ def draw_shadowrath_visual(
     shoulder_x = sx
     shoulder_y = int(round(sy - 31 - bob * 0.8))
 
-    # Bastón largo delgado en diagonal en la espalda
     staff_ang = math.radians(-42 if facing == 1 else -138)
     staff_half = 28.0
     st_x1 = int(round(shoulder_x - math.cos(staff_ang) * staff_half))
@@ -106,7 +104,6 @@ def draw_shadowrath_visual(
     pygame.draw.line(screen, outline_col, (st_x1, st_y1), (st_x2, st_y2), 3)
     pygame.draw.line(screen, staff_col, (st_x1, st_y1), (st_x2, st_y2), 2)
 
-    # Brazo trasero sosteniendo el bastón en diagonal
     back_shoulder_x = shoulder_x - facing * 2
     back_shoulder_y = shoulder_y + 1
     grip_x = int(round(shoulder_x - math.cos(staff_ang) * 9.0))
@@ -118,7 +115,6 @@ def draw_shadowrath_visual(
         screen, body_col, (back_shoulder_x, back_shoulder_y), (grip_x, grip_y), 2
     )
 
-    # Piernas delgadas
     foot_l_x = int(round(hip_x - facing * (6 + stride)))
     foot_l_y = sy
     knee_l_x = int(round((hip_x + foot_l_x) * 0.5 - facing * 2))
@@ -138,7 +134,6 @@ def draw_shadowrath_visual(
         pygame.draw.line(screen, outline_col, (kx, ky), (fx, fy), 4)
         pygame.draw.line(screen, body_col, (kx, ky), (fx, fy), 2)
 
-    # Torso delgado
     pygame.draw.line(
         screen, outline_col, (shoulder_x, shoulder_y), (hip_x, hip_y), 4
     )
@@ -146,7 +141,6 @@ def draw_shadowrath_visual(
         screen, body_col, (shoulder_x, shoulder_y), (hip_x, hip_y), 2
     )
 
-    # Cabeza (misma altura que sword) + bandana + 2 tiras largas completamente del color del equipo
     pygame.draw.circle(screen, outline_col, (head_x, head_y), 7)
     pygame.draw.circle(screen, body_col, (head_x, head_y), 5)
 
@@ -195,7 +189,6 @@ def draw_shadowrath_visual(
         pygame.draw.line(screen, band_col, (knot_x, knot_y), p_mid, 2)
         pygame.draw.line(screen, band_col, p_mid, p_end, 2)
 
-    # Brazo delantero y Katana
     atk_ratio = 0.0
     if cooldown > 0.0 and atk_timer > 0.0:
         atk_ratio = max(0.0, min(1.0, atk_timer / cooldown))
@@ -226,6 +219,212 @@ def draw_shadowrath_visual(
         screen, outline_col, (guard_x, guard_y), (tip_x, tip_y), 3
     )
     pygame.draw.line(screen, blade_col, (guard_x, guard_y), (tip_x, tip_y), 2)
+
+
+def draw_juggerknight_visual(
+    screen: pygame.Surface,
+    *,
+    sx: int,
+    sy: int,
+    facing: int,
+    team_color: tuple[int, int, int],
+    walk_phase: float,
+    atk_timer: float,
+    cooldown: float,
+    flash: bool,
+) -> None:
+    stick_col = (255, 255, 255) if flash else team_color
+    armor_dark = (255, 255, 255) if flash else (30, 32, 42)
+    armor_mid = (255, 255, 255) if flash else (62, 66, 82)
+    visor_bg = (255, 255, 255) if flash else (12, 14, 20)
+    eye_glint = (255, 255, 255) if flash else (248, 252, 255)
+    edge_light = (255, 255, 255) if flash else (188, 194, 210)
+    axe_black = (255, 255, 255) if flash else (16, 18, 24)
+    axe_trim = (255, 255, 255) if flash else (58, 62, 76)
+
+    stride = math.sin(walk_phase) * 7.5
+    bob = abs(math.cos(walk_phase)) * 1.5
+    swing = 1.0 if atk_timer > max(0.0, cooldown - 0.16) else 0.0
+
+    # Cuerpo un poco más grande y robusto
+    hip = (sx, int(round(sy - 16 - bob * 0.4)))
+    shoulder = (sx, int(round(sy - 34 - bob * 0.7)))
+    head_center = (sx + facing * 1, int(round(sy - 45 - bob)))
+
+    foot_a = (sx + int(round(stride * facing)), sy)
+    foot_b = (sx - int(round(stride * facing)), sy)
+    pygame.draw.line(screen, armor_dark, hip, foot_a, 6)
+    pygame.draw.line(screen, stick_col, hip, foot_a, 3)
+    pygame.draw.line(screen, armor_dark, hip, foot_b, 6)
+    pygame.draw.line(screen, stick_col, hip, foot_b, 3)
+
+    # Torso y armadura oscura con placas y detalle del equipo
+    pygame.draw.line(screen, armor_dark, hip, shoulder, 7)
+    chest_rect = pygame.Rect(sx - 8, shoulder[1] - 1, 16, 17)
+    pygame.draw.rect(screen, armor_dark, chest_rect, border_radius=3)
+    pygame.draw.rect(screen, armor_mid, chest_rect.inflate(-4, -5), border_radius=2)
+    pygame.draw.line(
+        screen,
+        stick_col,
+        (chest_rect.left + 2, hip[1] - 2),
+        (chest_rect.right - 2, hip[1] - 2),
+        2,
+    )
+    pygame.draw.circle(
+        screen,
+        armor_mid,
+        (shoulder[0] - facing * 6, shoulder[1] + 1),
+        5,
+    )
+
+    # Hacha negra sostenida como un Sword (guardia en -0.5 rad, tajo en -1.15 rad)
+    axe_ang = -1.15 if swing > 0.0 else -0.5
+    hand_x = shoulder[0] + int(round(math.cos(axe_ang) * 11 * facing))
+    hand_y = shoulder[1] + int(round(math.sin(axe_ang) * 11))
+    pygame.draw.line(screen, armor_dark, shoulder, (hand_x, hand_y), 5)
+    pygame.draw.line(screen, stick_col, shoulder, (hand_x, hand_y), 2)
+
+    haft_x = hand_x + int(round(math.cos(axe_ang) * 12 * facing))
+    haft_y = hand_y + int(round(math.sin(axe_ang) * 12))
+    pygame.draw.line(screen, axe_black, (hand_x, hand_y), (haft_x, haft_y), 3)
+
+    axe_head = [
+        (haft_x - facing * 2, haft_y - 5),
+        (haft_x + facing * 6, haft_y - 4),
+        (haft_x + facing * 10, haft_y + 2),
+        (haft_x + facing * 7, haft_y + 9),
+        (haft_x, haft_y + 8),
+        (haft_x - facing * 1, haft_y + 2),
+    ]
+    pygame.draw.polygon(screen, axe_black, axe_head)
+    pygame.draw.lines(
+        screen,
+        edge_light,
+        False,
+        [
+            (haft_x + facing * 6, haft_y - 4),
+            (haft_x + facing * 10, haft_y + 2),
+            (haft_x + facing * 7, haft_y + 9),
+        ],
+        2,
+    )
+    pygame.draw.line(
+        screen,
+        axe_trim,
+        (haft_x + facing * 1, haft_y - 1),
+        (haft_x + facing * 5, haft_y + 2),
+        1,
+    )
+
+    # Casco cubriendo toda la cabeza + visor tipo ninja
+    hx, hy = head_center
+    pygame.draw.circle(screen, armor_dark, (hx, hy), 7)
+
+    helm_poly = [
+        (hx - facing * 8, hy + 5),
+        (hx - facing * 7, hy - 6),
+        (hx, hy - 10),
+        (hx + facing * 8, hy - 6),
+        (hx + facing * 8, hy + 5),
+        (hx + facing * 2, hy + 6),
+        (hx - facing * 4, hy + 6),
+    ]
+    pygame.draw.polygon(screen, armor_dark, helm_poly)
+    pygame.draw.polygon(
+        screen,
+        armor_mid,
+        [
+            (hx - facing * 5, hy - 5),
+            (hx + facing * 1, hy - 9),
+            (hx + facing * 7, hy - 5),
+            (hx + facing * 3, hy - 2),
+        ],
+    )
+    pygame.draw.polygon(
+        screen,
+        armor_mid,
+        [
+            (hx - facing * 2, hy - 8),
+            (hx - facing * 7, hy - 15),
+            (hx - facing * 5, hy - 20),
+            (hx - facing * 1, hy - 15),
+            (hx + facing * 2, hy - 9),
+        ],
+    )
+    pygame.draw.polygon(
+        screen,
+        armor_dark,
+        [
+            (hx - facing * 6, hy - 5),
+            (hx - facing * 13, hy - 11),
+            (hx - facing * 13, hy - 15),
+            (hx - facing * 8, hy - 10),
+        ],
+    )
+
+    visor_x1 = hx - facing * 2
+    visor_x2 = hx + facing * 7
+    visor_y = hy - 1
+    pygame.draw.line(screen, visor_bg, (visor_x1, visor_y), (visor_x2, visor_y), 3)
+    pygame.draw.line(
+        screen,
+        eye_glint,
+        (hx + facing * 2, visor_y),
+        (hx + facing * 5, visor_y),
+        1,
+    )
+
+    # Escudo más arriba en medio/frente del cuerpo
+    sh_cx = sx + facing * (6 + int(round(swing * 3)))
+    sh_cy = sy - 24
+
+    shield_poly = [
+        (sh_cx - facing * 9, sh_cy - 9),
+        (sh_cx + facing * 10, sh_cy - 9),
+        (sh_cx + facing * 11, sh_cy + 3),
+        (sh_cx + facing * 1, sh_cy + 14),
+        (sh_cx - facing * 8, sh_cy + 5),
+    ]
+    pygame.draw.polygon(screen, armor_dark, shield_poly)
+
+    for sx_off, sy_off, tip_dx, tip_dy in (
+        (-5, -9, -8, -16),
+        (0, -9, 0, -17),
+        (5, -9, 7, -15),
+    ):
+        pygame.draw.polygon(
+            screen,
+            armor_mid,
+            [
+                (sh_cx + facing * (sx_off - 2), sh_cy + sy_off),
+                (sh_cx + facing * tip_dx, sh_cy + tip_dy),
+                (sh_cx + facing * (sx_off + 2), sh_cy + sy_off),
+            ],
+        )
+
+    pygame.draw.polygon(
+        screen,
+        armor_mid,
+        [
+            (sh_cx - facing * 4, sh_cy - 5),
+            (sh_cx + facing * 7, sh_cy - 5),
+            (sh_cx + facing * 8, sh_cy + 2),
+            (sh_cx + facing * 1, sh_cy + 9),
+            (sh_cx - facing * 5, sh_cy + 3),
+        ],
+    )
+    pygame.draw.lines(
+        screen,
+        edge_light,
+        False,
+        [
+            (sh_cx - facing * 9, sh_cy - 9),
+            (sh_cx + facing * 10, sh_cy - 9),
+            (sh_cx + facing * 11, sh_cy + 3),
+            (sh_cx + facing * 1, sh_cy + 14),
+        ],
+        2,
+    )
 
 
 def draw_fighter_visual(
@@ -265,6 +464,18 @@ def draw_fighter_visual(
 
     if kind == "ninja":
         draw_shadowrath_visual(
+            screen,
+            sx=sx,
+            sy=sy,
+            facing=facing,
+            team_color=team_color,
+            walk_phase=walk_phase,
+            atk_timer=atk_timer,
+            cooldown=cooldown,
+            flash=flash,
+        )
+    elif kind == "juggerknight":
+        draw_juggerknight_visual(
             screen,
             sx=sx,
             sy=sy,

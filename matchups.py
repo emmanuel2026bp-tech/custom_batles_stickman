@@ -8,6 +8,7 @@ UNIT_POP_COST: dict[str, int] = {
     "archidon": 2,
     "lanzatonio": 3,
     "ninja": 4,
+    "juggerknight": 5,
 }
 
 RANDOM_MATCHUP_KEY = "batalla_random"
@@ -50,6 +51,10 @@ _ALIASES = {
     "shadowrath": "ninja",
     "shadowraths": "ninja",
     "shinobi": "ninja",
+    "juggerknight": "juggerknight",
+    "juggerknights": "juggerknight",
+    "jugger": "juggerknight",
+    "jugg": "juggerknight",
 }
 
 
@@ -73,7 +78,13 @@ def expand_roster(spec: object) -> list[str]:
 
 
 def counts_from_roster(roster: Iterable[str]) -> dict[str, int]:
-    counts = {"sword": 0, "archidon": 0, "lanzatonio": 0, "ninja": 0}
+    counts = {
+        "sword": 0,
+        "archidon": 0,
+        "lanzatonio": 0,
+        "ninja": 0,
+        "juggerknight": 0,
+    }
     for raw_kind in roster:
         kind = normalize_kind(str(raw_kind))
         if kind in counts:
