@@ -83,6 +83,13 @@ class Fighter:
         self.leap_damage_mult = float(cfg.get("leap_damage_mult", 1.40))
         self.crit_chance = float(cfg.get("crit_chance", 0.0))
         self.crit_damage_mult = float(cfg.get("crit_damage_mult", 1.25))
+        self.knockback = float(cfg.get("knockback", JUGGER_KNOCKBACK_PX))
+        self.charge_knockback = float(
+            cfg.get("charge_knockback", JUGGER_CHARGE_KNOCKBACK_PX)
+        )
+        self.crit_knockback_mult = float(
+            cfg.get("crit_knockback_mult", JUGGER_CRIT_KNOCKBACK_MULT)
+        )
         self.charge_trigger_dist = float(
             cfg.get("charge_trigger_dist", JUGGER_CHARGE_TRIGGER_DIST_PX)
         )
@@ -284,10 +291,8 @@ class Fighter:
     ) -> None:
         if self.kind != "juggerknight" or not target.alive:
             return
-        base_kb = (
-            JUGGER_CHARGE_KNOCKBACK_PX if is_charge else JUGGER_KNOCKBACK_PX
-        )
-        kb = base_kb * (JUGGER_CRIT_KNOCKBACK_MULT if is_crit else 1.0)
+        base_kb = self.charge_knockback if is_charge else self.knockback
+        kb = base_kb * (self.crit_knockback_mult if is_crit else 1.0)
         target_cfg = UNIT_STATS.get(target.kind, {})
         if target_cfg.get("weight") == "pesado":
             kb *= JUGGER_HEAVY_TARGET_MULT

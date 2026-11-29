@@ -69,7 +69,7 @@ UNIT_STATS: dict[str, dict[str, object]] = {
         "weight": "pesado",
         "hp": 450,
         "atk": 12,
-        "range": 56.0,
+        "range": 50.0,
         "speed": 96.0,
         "cooldown": 1.3,
         "arrow_block_chance": 0.20,
@@ -90,7 +90,7 @@ UNIT_STATS: dict[str, dict[str, object]] = {
         "range": 46.0,
         "ranged_range": 240.0,
         "shuriken_damage_mult": 0.50,
-        "speed": 124.0,
+        "speed": 130.0,
         "cooldown": 0.70,
         "arrow_block_chance": 0.15,
         "crit_chance": 0.20,
@@ -109,21 +109,27 @@ UNIT_STATS: dict[str, dict[str, object]] = {
         "weight": "pesado",
         "hp": 500,
         "atk": 17,
-        "range": 36.0,
+        "range": 30.0,
         "speed": 96.0,
         "cooldown": 1.3,
         "arrow_block_chance": 0.20,
+        "global_block_chance": 0.25,
         "crit_chance": 0.25,
         "crit_damage_mult": 1.35,
-        "knockback": 25.0,
-        "crit_knockback_mult": 1.35,
+        "knockback": 60.0,
+        "charge_knockback": 120.0,
+        "crit_knockback_mult": 1.30,
+        "charge_trigger_dist": 300.0,
+        "charge_chance": 0.25,
+        "charge_speed_mult": 2.0,
+        "charge_damage_mult": 1.50,
         "color": (56, 62, 78),
         "vs_mult": {
             "sword": 1.0,
             "archidon": 1.0,
-            "lanzatonio": 20.0 / 17.0,
+            "lanzatonio": 23.0 / 17.0,
             "ninja": 1.0,
-            "juggerknight": 20.0 / 17.0,
+            "juggerknight": 23.0 / 17.0,
         },
     },
 }
@@ -231,10 +237,17 @@ GLOBAL_FIGHT_PRESETS: tuple[
         40,
     ),
     (
-        "apocalipsis_210p",
+        "cataclismo_total",
         "Cataclismo Total",
         {"sword": 24, "archidon": 20, "lanzatonio": 12, "ninja": 12, "juggerknight": 12},
         {"sword": 24, "archidon": 20, "lanzatonio": 12, "ninja": 12, "juggerknight": 12},
         210,
     ),
 )
+
+
+
+
+
+
+

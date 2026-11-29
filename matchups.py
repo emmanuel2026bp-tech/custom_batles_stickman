@@ -25,10 +25,6 @@ def _build_matchups_from_presets() -> dict[str, dict[str, object]]:
         team_a = dict(c_a) if isinstance(c_a, dict) else {}
         team_b = dict(c_b) if isinstance(c_b, dict) else {}
 
-        if key == "cataclismo_total":
-            team_a["juggerknight"] = max(2, int(team_a.get("juggerknight", 0)))
-            team_b["juggerknight"] = max(2, int(team_b.get("juggerknight", 0)))
-
         built[key] = {
             "label": label,
             "pop_cap": int(pop_cap),
@@ -39,20 +35,20 @@ def _build_matchups_from_presets() -> dict[str, dict[str, object]]:
     if "cataclismo_total" not in built:
         built["cataclismo_total"] = {
             "label": "Cataclismo Total",
-            "pop_cap": 60,
+            "pop_cap": 210,
             "team_a": {
-                "juggerknight": 2,
-                "lanzatonio": 3,
-                "sword": 4,
-                "archidon": 3,
-                "ninja": 2,
+                "juggerknight": 12,
+                "lanzatonio": 12,
+                "sword": 24,
+                "archidon": 20,
+                "ninja": 12,
             },
             "team_b": {
-                "juggerknight": 2,
-                "lanzatonio": 3,
-                "sword": 4,
-                "archidon": 3,
-                "ninja": 2,
+                "juggerknight": 12,
+                "lanzatonio": 12,
+                "sword": 24,
+                "archidon": 20,
+                "ninja": 12,
             },
         }
     return built
