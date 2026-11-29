@@ -11,7 +11,9 @@ from arena_background import ArenaBackground
 from combat_effects import (
     ArrowProjectile,
     BloodPuddle,
+    ChargeTrail,
     DamagePopup,
+    ImpactDust,
     LimbPiece,
     ShurikenProjectile,
     SplatterParticle,
@@ -44,23 +46,29 @@ from ui_screens import (
 if TYPE_CHECKING:
     from pygame.font import Font
 
-# 0 = frente (más cerca del centro: lanzatonios / juggerknight)
-# 1 = medio (swords)
-# 2 = atrás (archidon)
-# 3 = último / retaguardia (shadowrath)
+# 0 = vanguardia pesada (más cerca del centro: juggerknight / lanzatonio)
+# 1 = segunda línea / medio (sword)
+# 2 = retaguardia a distancia (archidon)
+# 3 = flanqueo / última fila (shadowrath / ninja)
 _FORMATION_RANK: dict[str, int] = {
+    "juggerknight": 0,
     "lanzatonio": 0,
     "lanzatonio_elite": 0,
-    "juggerknight": 0,
     "sword": 1,
     "archidon": 2,
     "shadowrath": 3,
     "ninja": 3,
 }
 
-_MELEE_KINDS: set[str] = {
-    "lanzatonio",
+_HEAVY_KINDS: set[str] = {
     "juggerknight",
+    "lanzatonio",
+    "lanzatonio_elite",
+}
+
+_MELEE_KINDS: set[str] = {
+    "juggerknight",
+    "lanzatonio",
     "sword",
     "shadowrath",
     "ninja",
@@ -105,7 +113,7 @@ def _resolve_formation_rank(raw_kind: str) -> int:
     if norm in _FORMATION_RANK:
         return _FORMATION_RANK[norm]
     raw_low = raw_kind.strip().lower()
-    if "lanza" in raw_low or "jugger" in raw_low:
+    if "jugger" in raw_low or "lanza" in raw_low:
         return 0
     if "sword" in raw_low or "espada" in raw_low:
         return 1
@@ -157,16 +165,33 @@ def _build_team_fighters(
     fighters: list[Fighter] = []
     for slot_idx, (orig_idx, raw_kind) in enumerate(ordered):
         kind = normalize_kind(raw_kind)
+        canon = _canonical_kind(kind)
         rank = _resolve_formation_rank(raw_kind)
-        offset = (
-            slot_idx * step_x
-            + max(0, rank) * line_gap
-            + rng.uniform(-2.5, 2.5)
+        is_heavy = canon in _HEAVY_KINDS or rank == 0
+
+        # Las unidades pesadas encabezan la formación; el resto se escalona detrás
+        depth_offset = (
+            slot_idx * (step_x * 0.65) + rng.uniform(-2.0, 2.0)
+            if is_heavy
+            else (
+                max(1, rank) * line_gap
+                + slot_idx * (step_x * 0.55)
+                + rng.uniform(-2.5, 2.5)
+            )
         )
+
         if team == "A":
-            x = max(min_x, min(max_x, front_x - offset))
+            x = (
+                min(max_x, front_x + 14.0 - depth_offset * 0.35)
+                if is_heavy
+                else max(min_x, min(max_x, front_x - depth_offset))
+            )
         else:
-            x = max(min_x, min(max_x, front_x + offset))
+            x = (
+                max(min_x, front_x - 14.0 + depth_offset * 0.35)
+                if is_heavy
+                else max(min_x, min(max_x, front_x + depth_offset))
+            )
         fighters.append(Fighter(kind, team, x, ground_y, orig_idx))
     return fighters
 
@@ -381,6 +406,8 @@ def _shift_entities_y(
     arrows: list[ArrowProjectile],
     shurikens: list[ShurikenProjectile],
     popups: list[DamagePopup],
+    trails: list[ChargeTrail] | None = None,
+    dust: list[ImpactDust] | None = None,
 ) -> None:
     """Actualiza ground_y y desplaza en Y a las entidades activas al cambiar el tamaño de pantalla."""
     for f in fighters:
@@ -391,7 +418,16 @@ def _shift_entities_y(
         if hasattr(f, "pile_offset_y"):
             f.pile_offset_y = 0.0
 
-    for collection in (particles, stains, pieces, arrows, shurikens, popups):
+    extra_lists = [lst for lst in (trails, dust) if lst is not None]
+    for collection in (
+        particles,
+        stains,
+        pieces,
+        arrows,
+        shurikens,
+        popups,
+        *extra_lists,
+    ):
         for obj in collection:
             if hasattr(obj, "y") and isinstance(getattr(obj, "y"), (int, float)):
                 obj.y += delta_y
@@ -412,6 +448,8 @@ def _apply_new_terrain(
     arrows: list[ArrowProjectile],
     shurikens: list[ShurikenProjectile],
     popups: list[DamagePopup],
+    trails: list[ChargeTrail] | None = None,
+    dust: list[ImpactDust] | None = None,
 ) -> int:
     old_ground_y = bg.ground_y
     bg.randomize_terrain(rng)
@@ -427,6 +465,8 @@ def _apply_new_terrain(
         arrows,
         shurikens,
         popups,
+        trails=trails,
+        dust=dust,
     )
     return new_ground_y
 
@@ -518,6 +558,8 @@ def _run_combat_loop(
     arrows: list[ArrowProjectile] = []
     shurikens: list[ShurikenProjectile] = []
     popups: list[DamagePopup] = []
+    charge_trails: list[ChargeTrail] = []
+    impact_dust: list[ImpactDust] = []
 
     cam_x = max(
         0.0,
@@ -553,6 +595,8 @@ def _run_combat_loop(
                 arrows,
                 shurikens,
                 popups,
+                trails=charge_trails,
+                dust=impact_dust,
             )
             ground_y = new_gy
         cur_w, cur_h = cur_screen.get_size()
@@ -615,6 +659,8 @@ def _run_combat_loop(
                         arrows,
                         shurikens,
                         popups,
+                        trails=charge_trails,
+                        dust=impact_dust,
                     )
                 elif event.key == pygame.K_1:
                     sim_speed = 1.0
@@ -691,6 +737,8 @@ def _run_combat_loop(
                     popups,
                     rng,
                     shurikens=shurikens,
+                    trails=charge_trails,
+                    dust=impact_dust,
                 )
             for f in fighters_b:
                 f.update(
@@ -705,6 +753,8 @@ def _run_combat_loop(
                     popups,
                     rng,
                     shurikens=shurikens,
+                    trails=charge_trails,
+                    dust=impact_dust,
                 )
 
             _spread_melee_combatants(fighters_a, fighters_b, world_w, eff_dt)
@@ -755,6 +805,14 @@ def _run_combat_loop(
             )
             _boost_flying_pieces(pieces, boosted_piece_ids, eff_dt, rng)
 
+            for trail in charge_trails:
+                trail.update(eff_dt)
+            charge_trails = [t for t in charge_trails if t.active]
+
+            for d in impact_dust:
+                d.update(eff_dt, ground_y)
+            impact_dust = [d for d in impact_dust if d.active]
+
             particles = [
                 p for p in particles if p.update(eff_dt, ground_y, stains)
             ]
@@ -790,6 +848,10 @@ def _run_combat_loop(
         bg.draw(screen, cam_x)
         for stain in stains:
             stain.draw(screen, cam_x)
+        for trail in charge_trails:
+            trail.draw(screen, cam_x)
+        for d in impact_dust:
+            d.draw(screen, cam_x)
         for piece in pieces:
             piece.draw(screen, cam_x)
         for f in fighters_a:

@@ -16,6 +16,108 @@ if TYPE_CHECKING:
     from fighter import Fighter
 
 
+class ChargeTrail:
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        direction: float,
+        color: tuple[int, int, int],
+        accent_color: tuple[int, int, int] = (255, 195, 65),
+    ):
+        self.x = x
+        self.y = y
+        self.direction = 1.0 if direction >= 0.0 else -1.0
+        self.color = color
+        self.accent_color = accent_color
+        self.age = 0.0
+        self.max_age = 0.22
+        self.active = True
+
+    def update(self, dt: float) -> bool:
+        if not self.active:
+            return False
+        self.age += dt
+        if self.age >= self.max_age:
+            self.active = False
+            return False
+        return True
+
+    def draw(self, screen: pygame.Surface, cam_x: float) -> None:
+        if not self.active:
+            return
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.y))
+        if sx < -50 or sx > screen.get_width() + 50:
+            return
+
+        life_ratio = max(0.0, 1.0 - (self.age / self.max_age))
+        streak_len = max(6.0, 24.0 * life_ratio)
+        back_x = sx - int(round(self.direction * streak_len))
+        width = max(2, int(round(4.5 * life_ratio)))
+
+        for offset_y, col in (
+            (-26, self.accent_color),
+            (-16, self.color),
+            (-8, self.accent_color),
+        ):
+            y_pos = sy + offset_y
+            pygame.draw.line(
+                screen,
+                col,
+                (back_x, y_pos + 2),
+                (sx, y_pos - 2),
+                width,
+            )
+
+
+class ImpactDust:
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        vx: float,
+        vy: float,
+        radius: float,
+        color: tuple[int, int, int] = (210, 196, 170),
+    ):
+        self.x = x
+        self.y = y
+        self.vx = vx
+        self.vy = vy
+        self.radius = radius
+        self.color = color
+        self.age = 0.0
+        self.max_age = random.uniform(0.24, 0.40)
+        self.active = True
+
+    def update(self, dt: float, ground_y: int) -> bool:
+        if not self.active:
+            return False
+        self.age += dt
+        if self.age >= self.max_age:
+            self.active = False
+            return False
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        self.vx *= 0.88
+        self.vy = min(0.0, self.vy * 0.90)
+        if self.y > ground_y:
+            self.y = float(ground_y)
+        return True
+
+    def draw(self, screen: pygame.Surface, cam_x: float) -> None:
+        if not self.active:
+            return
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.y))
+        if sx < -30 or sx > screen.get_width() + 30:
+            return
+        life_ratio = max(0.0, 1.0 - (self.age / self.max_age))
+        rad = max(2, int(round(self.radius * (0.55 + 0.65 * life_ratio))))
+        pygame.draw.circle(screen, self.color, (sx, sy), rad)
+
+
 class SplatterParticle:
     def __init__(
         self,
@@ -236,19 +338,18 @@ class LimbPiece:
             w = max(10, int(round(self.length)))
             h = max(14, int(round(self.thickness * 1.6)))
             rect = pygame.Rect(sx - w // 2, sy - h, w, h)
-            pygame.draw.rect(screen, (28, 32, 42), rect, border_radius=4)
+            pygame.draw.rect(screen, (24, 26, 34), rect, border_radius=4)
             pygame.draw.rect(
                 screen, self.trim_color, rect, width=2, border_radius=4
             )
-            pygame.draw.rect(
+            inner = pygame.Rect(sx - w // 2 + 3, sy - h + 3, w - 6, h - 6)
+            pygame.draw.rect(screen, self.color, inner, border_radius=2)
+            pygame.draw.line(
                 screen,
-                (55, 118, 171),
-                (sx - w // 2 + 2, sy - h + 2, w - 4, h // 2 - 1),
-            )
-            pygame.draw.rect(
-                screen,
-                (255, 212, 59),
-                (sx - w // 2 + 2, sy - h // 2, w - 4, h // 2 - 2),
+                self.trim_color,
+                (sx, sy - h + 3),
+                (sx, sy - 3),
+                2,
             )
             return
 
@@ -260,6 +361,41 @@ class LimbPiece:
             pygame.draw.line(
                 screen, self.trim_color, (sx, sy - h), (sx, sy - h - 6), 2
             )
+            return
+
+        if self.kind == "axe":
+            half = self.length * 0.5
+            x1 = sx - math.cos(self.angle) * half
+            y1 = sy - math.sin(self.angle) * half
+            x2 = sx + math.cos(self.angle) * half
+            y2 = sy + math.sin(self.angle) * half
+            pygame.draw.line(
+                screen,
+                self.color,
+                (int(round(x1)), int(round(y1))),
+                (int(round(x2)), int(round(y2))),
+                max(2, self.thickness),
+            )
+            tip_x = int(round(x2))
+            tip_y = int(round(y2))
+            perp_x = -math.sin(self.angle) * 6.0
+            perp_y = math.cos(self.angle) * 6.0
+            blade_x = int(round(x2 + math.cos(self.angle) * 7.0))
+            blade_y = int(round(y2 + math.sin(self.angle) * 7.0))
+            pts = [
+                (tip_x, tip_y),
+                (tip_x + int(round(perp_x)), tip_y + int(round(perp_y))),
+                (
+                    blade_x + int(round(perp_x * 0.6)),
+                    blade_y + int(round(perp_y * 0.6)),
+                ),
+                (
+                    blade_x - int(round(perp_x * 0.6)),
+                    blade_y - int(round(perp_y * 0.6)),
+                ),
+                (tip_x - int(round(perp_x)), tip_y - int(round(perp_y))),
+            ]
+            pygame.draw.polygon(screen, self.trim_color, pts)
             return
 
         half = self.length * 0.5
@@ -359,7 +495,13 @@ class ArrowProjectile:
             hit_y = (top_y <= self.y <= bot_y) or (top_y <= mid_y <= bot_y)
 
             if hit_x and hit_y:
-                if enemy.try_block_arrow_from_kind("archidon", rng):
+                blocked_global = (
+                    hasattr(enemy, "try_global_block")
+                    and enemy.try_global_block("archidon", rng)
+                )
+                if blocked_global or enemy.try_block_arrow_from_kind(
+                    "archidon", rng
+                ):
                     play_shield_block_sound()
                     self.active = False
                     enemy.hit_flash = 0.08
@@ -487,6 +629,24 @@ class ShurikenProjectile:
             if abs(enemy.x - self.x) <= 15.0 and (enemy.ground_y - 46) <= self.y <= (
                 enemy.ground_y + 4
             ):
+                if hasattr(enemy, "try_global_block") and enemy.try_global_block(
+                    "ninja", rng
+                ):
+                    play_shield_block_sound()
+                    self.active = False
+                    enemy.hit_flash = 0.08
+                    popups.append(
+                        DamagePopup(
+                            enemy.x + rng.uniform(-5.0, 5.0),
+                            float(enemy.ground_y - 46.0),
+                            "BLOQUEO!",
+                            (165, 210, 255),
+                            vx=rng.uniform(-24.0, 24.0),
+                            vy=-rng.uniform(75.0, 105.0),
+                        )
+                    )
+                    return
+
                 if hasattr(enemy, "try_ninja_dodge") and enemy.try_ninja_dodge(rng):
                     self.active = False
                     popups.append(

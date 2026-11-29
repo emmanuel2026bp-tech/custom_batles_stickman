@@ -135,9 +135,9 @@ GLOBAL_FIGHT_PRESETS: tuple[
     (
         "patrulla_inicial",
         "Patrulla Inicial",
-        {"sword": 3, "archidon": 2, "lanzatonio": 1, "ninja": 0, "juggerknight": 0},
-        {"sword": 0, "archidon": 2, "lanzatonio": 2, "ninja": 0, "juggerknight": 0},
-        10,
+        {"sword": 1, "archidon": 1, "lanzatonio": 1, "ninja": 1, "juggerknight": 1},
+        {"sword": 1, "archidon": 1, "lanzatonio": 1, "ninja": 1, "juggerknight": 1},
+        15,
     ),
     (
         "spearcher",
@@ -219,17 +219,22 @@ GLOBAL_FIGHT_PRESETS: tuple[
     (
         "juggerknight_vanguardia",
         "Vanguardia Jugger",
-        {"sword": 4, "archidon": 2, "lanzatonio": 0, "ninja": 0, "juggerknight": 2},
-        {"sword": 4, "archidon": 2, "lanzatonio": 4, "ninja": 0, "juggerknight": 0},
-        20,
+        {"sword": 8, "archidon": 5, "lanzatonio": 0, "ninja": 3, "juggerknight": 3},
+        {"sword": 8, "archidon": 5, "lanzatonio": 0, "ninja": 3, "juggerknight": 3},
+        45,
+    ),
+    (
+        "asedio_ninja",
+        "Asedio Ninja",
+        {"sword": 6, "archidon": 5, "lanzatonio": 8, "ninja": 0, "juggerknight": 0},
+        {"sword": 0, "archidon": 0, "lanzatonio": 0, "ninja": 5, "juggerknight": 4},
+        40,
     ),
     (
         "apocalipsis_210p",
         "Cataclismo Total",
-        {"sword": 26, "archidon": 22, "lanzatonio": 20, "ninja": 20, "juggerknight": 0},
-        {"sword": 26, "archidon": 22, "lanzatonio": 20, "ninja": 20, "juggerknight": 0},
+        {"sword": 24, "archidon": 20, "lanzatonio": 12, "ninja": 12, "juggerknight": 12},
+        {"sword": 24, "archidon": 20, "lanzatonio": 12, "ninja": 12, "juggerknight": 12},
         210,
     ),
 )
-
-

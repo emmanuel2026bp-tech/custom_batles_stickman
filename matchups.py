@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import random
 from typing import Iterable
 
@@ -14,17 +16,44 @@ UNIT_POP_COST: dict[str, int] = {
 RANDOM_MATCHUP_KEY = "batalla_random"
 RANDOM_TARGET_POPULATION = 40
 
-ACTIVE_MATCHUP = "patrulla_inicial"
+ACTIVE_MATCHUP = "cataclismo_total"
 
 
 def _build_matchups_from_presets() -> dict[str, dict[str, object]]:
     built: dict[str, dict[str, object]] = {}
     for key, label, c_a, c_b, pop_cap in GLOBAL_FIGHT_PRESETS:
+        team_a = dict(c_a) if isinstance(c_a, dict) else {}
+        team_b = dict(c_b) if isinstance(c_b, dict) else {}
+
+        if key == "cataclismo_total":
+            team_a["juggerknight"] = max(2, int(team_a.get("juggerknight", 0)))
+            team_b["juggerknight"] = max(2, int(team_b.get("juggerknight", 0)))
+
         built[key] = {
             "label": label,
             "pop_cap": int(pop_cap),
-            "team_a": dict(c_a) if isinstance(c_a, dict) else {},
-            "team_b": dict(c_b) if isinstance(c_b, dict) else {},
+            "team_a": team_a,
+            "team_b": team_b,
+        }
+
+    if "cataclismo_total" not in built:
+        built["cataclismo_total"] = {
+            "label": "Cataclismo Total",
+            "pop_cap": 60,
+            "team_a": {
+                "juggerknight": 2,
+                "lanzatonio": 3,
+                "sword": 4,
+                "archidon": 3,
+                "ninja": 2,
+            },
+            "team_b": {
+                "juggerknight": 2,
+                "lanzatonio": 3,
+                "sword": 4,
+                "archidon": 3,
+                "ninja": 2,
+            },
         }
     return built
 
@@ -59,7 +88,7 @@ _ALIASES = {
 
 
 def normalize_kind(kind: str) -> str:
-    return _ALIASES.get(kind.strip().lower(), "sword")
+    return _ALIASES.get(str(kind or "").strip().lower(), "sword")
 
 
 def expand_roster(spec: object) -> list[str]:

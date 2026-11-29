@@ -210,6 +210,32 @@ def play_sword_clash_sound() -> None:
     _play_sound_obj(snd)
 
 
+def play_jugger_hit_sound() -> None:
+    """Golpe grave y contundente de unidad juggerknight."""
+    if _SOUND_MUTED:
+        return
+    shift = _SFX_RNG.uniform(0.90, 1.08)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 115.0 * shift
+        f1 = 38.0 * shift
+        sweep_phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.34) * (t * t))
+        sub_boom = math.sin(2.0 * math.pi * (48.0 * shift) * t) * 0.90
+        low_punch = math.sin(sweep_phase) * 0.92
+        heavy_crunch = (
+            math.sin(2.0 * math.pi * (165.0 * shift) * t)
+            * math.exp(-t * 28.0)
+            * 0.42
+        )
+        return math.tanh((sub_boom + low_punch + heavy_crunch) * 1.85)
+
+    snd = _build_custom_sound(0.20, _gen, volume=0.95, decay_rate=3.8)
+    if snd is not None:
+        snd.set_volume(1.0)
+    _play_sound_obj(snd)
+
+
 def play_leap_attack_sound() -> None:
     """Ataque en salto de Sword."""
     if _SOUND_MUTED:
@@ -236,17 +262,20 @@ def play_spear_thrust_sound() -> None:
 
     def _gen(t: float, pos: float) -> float:
         _ = pos
-        f0 = 250.0 * shift
-        f1 = 92.0 * shift
-        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.18) * (t * t))
+        f0 = 195.0 * shift
+        f1 = 68.0 * shift
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.22) * (t * t))
+        low_thud = math.sin(2.0 * math.pi * (78.0 * shift) * t) * 0.65
         shaft = (
-            math.sin(2.0 * math.pi * (460.0 * shift) * t)
-            * math.exp(-t * 35.0)
-            * 0.24
+            math.sin(2.0 * math.pi * (380.0 * shift) * t)
+            * math.exp(-t * 32.0)
+            * 0.30
         )
-        return math.tanh((math.sin(phase) * 0.78 + shaft) * 1.3)
+        return math.tanh((math.sin(phase) * 0.85 + low_thud + shaft) * 1.65)
 
-    snd = _build_custom_sound(0.10, _gen, volume=0.40, decay_rate=6.4)
+    snd = _build_custom_sound(0.14, _gen, volume=0.78, decay_rate=4.6)
+    if snd is not None:
+        snd.set_volume(1.0)
     _play_sound_obj(snd)
 
 
