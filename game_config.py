@@ -116,8 +116,8 @@ UNIT_STATS: dict[str, dict[str, object]] = {
         "global_block_chance": 0.25,
         "crit_chance": 0.25,
         "crit_damage_mult": 1.35,
-        "knockback": 60.0,
-        "charge_knockback": 120.0,
+        "knockback": 30.0,
+        "charge_knockback": 60.0,
         "crit_knockback_mult": 1.30,
         "charge_trigger_dist": 300.0,
         "charge_chance": 0.25,
@@ -244,10 +244,3 @@ GLOBAL_FIGHT_PRESETS: tuple[
         210,
     ),
 )
-
-
-
-
-
-
-
