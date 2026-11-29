@@ -1,0 +1,8 @@
+{
+    "powerquery.client.additionalSymbolsDirectories": [
+        "c:/Users/Usuario/OneDrive/Escritorio/arena simulador/.vscode/excel-pq-symbols",
+        "c:/Users/Usuario/OneDrive/Escritorio/arena_silulator/.vscode/excel-pq-symbols",
+        "c:/Users/Usuario/OneDrive/Escritorio/custom_batles_stickman/.vscode/excel-pq-symbols"
+    ],
+    "python-envs.defaultEnvManager": "ms-python.python:system"
+}
