@@ -1,4 +1,5 @@
-('C:\\Users\\Usuario\\OneDrive\\Escritorio\\custom_batles_stickman\\build\\SimuladorBatallasStickman\\PYZ-00.pyz',
+('C:\\Users\\Usuario\\OneDrive\\Escritorio\\sticman custom '
+ 'batles\\build\\SimuladorBatallasStickman\\PYZ-00.pyz',
  [('PIL',
    'C:\\Users\\Usuario\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python312\\site-packages\\PIL\\__init__.py',
    'PYMODULE'),
@@ -264,7 +265,8 @@
    'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\Lib\\_threading_local.py',
    'PYMODULE'),
   ('arena_background',
-   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\custom_batles_stickman\\arena_background.py',
+   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\sticman custom '
+   'batles\\arena_background.py',
    'PYMODULE'),
   ('argparse',
    'C:\\Program '
@@ -460,7 +462,8 @@
    'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\Lib\\colorsys.py',
    'PYMODULE'),
   ('combat_effects',
-   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\custom_batles_stickman\\combat_effects.py',
+   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\sticman custom '
+   'batles\\combat_effects.py',
    'PYMODULE'),
   ('concurrent',
    'C:\\Program '
@@ -611,7 +614,8 @@
    'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\Lib\\email\\utils.py',
    'PYMODULE'),
   ('fighter',
-   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\custom_batles_stickman\\fighter.py',
+   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\sticman custom '
+   'batles\\fighter.py',
    'PYMODULE'),
   ('fileinput',
    'C:\\Program '
@@ -630,7 +634,8 @@
    'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\Lib\\ftplib.py',
    'PYMODULE'),
   ('game_config',
-   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\custom_batles_stickman\\game_config.py',
+   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\sticman custom '
+   'batles\\game_config.py',
    'PYMODULE'),
   ('getopt',
    'C:\\Program '
@@ -805,7 +810,8 @@
    'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\Lib\\lzma.py',
    'PYMODULE'),
   ('matchups',
-   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\custom_batles_stickman\\matchups.py',
+   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\sticman custom '
+   'batles\\matchups.py',
    'PYMODULE'),
   ('mimetypes',
    'C:\\Program '
@@ -1475,7 +1481,8 @@
    'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\Lib\\socketserver.py',
    'PYMODULE'),
   ('sound_effects',
-   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\custom_batles_stickman\\sound_effects.py',
+   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\sticman custom '
+   'batles\\sound_effects.py',
    'PYMODULE'),
   ('ssl',
    'C:\\Program '
@@ -1510,7 +1517,8 @@
    'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.12_3.12.2800.0_x64__qbz5n2kfra8p0\\Lib\\tempfile.py',
    'PYMODULE'),
   ('terrain_builders',
-   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\custom_batles_stickman\\terrain_builders.py',
+   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\sticman custom '
+   'batles\\terrain_builders.py',
    'PYMODULE'),
   ('textwrap',
    'C:\\Program '
@@ -1544,10 +1552,12 @@
    'C:\\Users\\Usuario\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python312\\site-packages\\typing_extensions.py',
    'PYMODULE'),
   ('ui_screens',
-   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\custom_batles_stickman\\ui_screens.py',
+   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\sticman custom '
+   'batles\\ui_screens.py',
    'PYMODULE'),
   ('unit_visuals',
-   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\custom_batles_stickman\\unit_visuals.py',
+   'C:\\Users\\Usuario\\OneDrive\\Escritorio\\sticman custom '
+   'batles\\unit_visuals.py',
    'PYMODULE'),
   ('unittest',
    'C:\\Program '
