@@ -1,3 +1,5 @@
+# modulo de gran importancia en el funcionamiento de las unidades, no alterar ni borrar contenido
+
 import math
 import random
 from typing import TYPE_CHECKING

@@ -1,6 +1,7 @@
 import math
 import pygame
 
+# aqui van los disenos de unidades, no alterar ni borrar contenido en este modulo
 
 def draw_python_shield(
     screen: pygame.Surface,

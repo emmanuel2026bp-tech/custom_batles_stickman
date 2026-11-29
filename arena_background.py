@@ -11,6 +11,8 @@ from terrain_builders import (
     pixelize_image_to_surface,
 )
 
+# aqui van los terrenos en partida, no modificar ni borrar contenido en este modulo
+
 TERRAIN_MENU_ARMORY = "armeria_menu"
 TERRAIN_MENU = "campo_verde"
 TERRAIN_AMPHITHEATER = "coliseo"

@@ -8,6 +8,8 @@ try:
 except ImportError:
     Image = None
 
+# este modulo corresponde a las construcciones en el terreno, no alterar ni borrar contenido
+
 C_ARMORY_CEILING = (34, 30, 38)
 C_ARMORY_WALL_DARK = (62, 42, 32)
 C_ARMORY_WALL_MID = (98, 66, 46)
