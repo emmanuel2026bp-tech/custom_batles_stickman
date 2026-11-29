@@ -29,6 +29,9 @@ if TYPE_CHECKING:
 LEAP_POPUP_COLOR: tuple[int, int, int] = (255, 140, 24)
 CRIT_POPUP_COLOR: tuple[int, int, int] = (255, 132, 20)
 DODGE_POPUP_COLOR: tuple[int, int, int] = (140, 235, 255)
+JUGGER_KNOCKBACK_PX: float = 14.0
+JUGGER_CRIT_KNOCKBACK_MULT: float = 1.30
+JUGGER_HEAVY_TARGET_MULT: float = 0.55
 
 
 class Fighter:
@@ -53,8 +56,10 @@ class Fighter:
         self.leap_attack_chance = float(cfg.get("leap_attack_chance", 0.20))
         self.leap_damage_mult = float(cfg.get("leap_damage_mult", 1.40))
         self.crit_chance = float(cfg.get("crit_chance", 0.0))
-        self.crit_damage_mult = float(cfg.get("crit_damage_mult", 1.35))
-        self.ninja_dodge_chance = float(cfg.get("dodge_chance", 0.18))
+        self.crit_damage_mult = float(cfg.get("crit_damage_mult", 1.25))
+        self.ninja_dodge_chance = (
+            self.arrow_block_chance if kind == "ninja" else 0.0
+        )
         self.color: tuple[int, int, int] = cfg["color"]
         self.team_color: tuple[int, int, int] = TEAM_COLORS.get(
             team, (255, 214, 54)
@@ -108,7 +113,7 @@ class Fighter:
                 self.last_attack_was_leap = True
                 self.leap_timer = self.leap_duration
 
-        if self.kind in ("lanzatonio", "ninja") and self.crit_chance > 0.0:
+        if self.kind in ("ninja", "juggerknight") and self.crit_chance > 0.0:
             if roll_rng.random() < self.crit_chance:
                 crit_mult = self.crit_damage_mult
                 self.last_attack_was_crit = True
@@ -124,6 +129,25 @@ class Fighter:
         if attacker_kind != "archidon" or self.arrow_block_chance <= 0.0:
             return False
         return rng.random() < self.arrow_block_chance
+
+    def _apply_jugger_knockback(
+        self,
+        target: "Fighter",
+        push_dir: float,
+        world_w: int,
+        is_crit: bool = False,
+    ) -> None:
+        if self.kind != "juggerknight" or not target.alive:
+            return
+        kb = JUGGER_KNOCKBACK_PX * (
+            JUGGER_CRIT_KNOCKBACK_MULT if is_crit else 1.0
+        )
+        target_cfg = UNIT_STATS.get(target.kind, {})
+        if target_cfg.get("weight") == "pesado":
+            kb *= JUGGER_HEAVY_TARGET_MULT
+        min_x = 60.0
+        max_x = float(world_w - 60)
+        target.x = max(min_x, min(max_x, target.x + push_dir * kb))
 
     def spawn_splatter(
         self,
@@ -520,10 +544,12 @@ class Fighter:
                 play_sword_clash_sound()
         elif self.kind == "lanzatonio":
             play_spear_thrust_sound()
-            if self.last_attack_was_crit:
-                play_crit_hit_sound()
         elif self.kind == "ninja":
             play_ninja_slash_sound()
+            if self.last_attack_was_crit:
+                play_crit_hit_sound()
+        elif self.kind == "juggerknight":
+            play_sword_clash_sound()
             if self.last_attack_was_crit:
                 play_crit_hit_sound()
 
@@ -634,26 +660,6 @@ class Fighter:
                 else:
                     self._play_attack_sound()
 
-                    if target.try_ninja_dodge(rng):
-                        target.x = max(
-                            60.0,
-                            min(
-                                float(world_w - 60),
-                                target.x + direction * 10.0,
-                            ),
-                        )
-                        popups.append(
-                            DamagePopup(
-                                target.x + rng.uniform(-5.0, 5.0),
-                                float(target.ground_y - 46.0),
-                                "ESQUIVE!",
-                                DODGE_POPUP_COLOR,
-                                vx=rng.uniform(-24.0, 24.0),
-                                vy=-rng.uniform(75.0, 110.0),
-                            )
-                        )
-                        return
-
                     dmg_taken = min(target.hp, dmg)
                     target.hp = max(0, target.hp - dmg)
                     target.hit_flash = 0.14
@@ -662,13 +668,16 @@ class Fighter:
                         popup_col = LEAP_POPUP_COLOR
                         is_crit = False
                     elif self.last_attack_was_crit:
-                        popup_txt = f"-{dmg_taken}"
+                        popup_txt = f"CRIT -{dmg_taken}!"
                         popup_col = CRIT_POPUP_COLOR
                         is_crit = True
                     else:
                         popup_txt = f"-{dmg_taken}"
                         popup_col = target.team_color
                         is_crit = False
+                    self._apply_jugger_knockback(
+                        target, direction, world_w, is_crit=is_crit
+                    )
                     popups.append(
                         DamagePopup(
                             target.x + rng.uniform(-6.0, 6.0),
@@ -719,3 +728,624 @@ class Fighter:
             cooldown=self.cooldown,
             hit_flash=self.hit_flash,
         )
+
+
+
+
+### `combat_effects_2.py`
+
+
+import math
+import random
+from typing import TYPE_CHECKING
+
+import pygame
+
+from game_config import TEAM_COLORS
+from sound_effects import (
+    play_arrow_impact_sound,
+    play_bow_draw_sound,
+    play_shield_block_sound,
+    play_shuriken_impact_sound,
+)
+
+if TYPE_CHECKING:
+    from fighter import Fighter
+
+
+class SplatterParticle:
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        vx: float,
+        vy: float,
+        radius: int,
+        color: tuple[int, int, int],
+    ):
+        self.x = x
+        self.y = y
+        self.vx = vx
+        self.vy = vy
+        self.radius = radius
+        self.color = color
+        self.age = 0.0
+        self.max_age = random.uniform(0.45, 0.85)
+        self.active = True
+
+    def update(
+        self,
+        dt: float,
+        ground_y: int,
+        stains: list["BloodPuddle"] | None = None,
+    ) -> bool:
+        if not self.active:
+            return False
+        self.age += dt
+        if self.age >= self.max_age:
+            self.active = False
+            return False
+        self.vy += 680.0 * dt
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        if self.y >= ground_y:
+            self.y = float(ground_y)
+            if stains is not None and random.random() < 0.35:
+                stains.append(
+                    BloodPuddle(
+                        self.x,
+                        ground_y + random.randint(1, 4),
+                        max(4, self.radius + 2),
+                        2,
+                        self.color,
+                    )
+                )
+                if len(stains) > 1600:
+                    del stains[: len(stains) - 1600]
+            self.vx *= 0.45
+            self.vy = -abs(self.vy) * 0.25
+            if abs(self.vy) < 25.0:
+                self.active = False
+                return False
+        return True
+
+    def draw(self, screen: pygame.Surface, cam_x: float) -> None:
+        if not self.active:
+            return
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.y))
+        if sx < -20 or sx > screen.get_width() + 20:
+            return
+        pygame.draw.circle(screen, self.color, (sx, sy), self.radius)
+
+
+class BloodPuddle:
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        rx: int,
+        ry: int,
+        color: tuple[int, int, int],
+    ):
+        self.x = x
+        self.y = y
+        self.rx = rx
+        self.ry = ry
+        self.color = color
+
+    def draw(self, screen: pygame.Surface, cam_x: float) -> None:
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.y))
+        if sx + self.rx < -20 or sx - self.rx > screen.get_width() + 20:
+            return
+        rect = pygame.Rect(sx - self.rx, sy - self.ry, self.rx * 2, self.ry * 2)
+        pygame.draw.ellipse(screen, self.color, rect)
+
+
+class LimbPiece:
+    def __init__(
+        self,
+        kind: str,
+        x: float,
+        y: float,
+        vx: float,
+        vy: float,
+        angle: float,
+        ang_vel: float,
+        length: float,
+        thickness: int,
+        color: tuple[int, int, int],
+        trim_color: tuple[int, int, int] = (112, 128, 152),
+    ):
+        self.kind = kind
+        self.x = x
+        self.y = y
+        self.vx = vx
+        self.vy = vy
+        self.angle = angle
+        self.ang_vel = ang_vel
+        self.length = length
+        self.thickness = thickness
+        self.color = color
+        self.trim_color = trim_color
+        self.settled = False
+        self.age = 0.0
+
+    def update(
+        self,
+        dt: float,
+        ground_y: int,
+        world_w: int | None = None,
+    ) -> bool:
+        self.age += dt
+        if self.settled:
+            return True
+        self.vy += 640.0 * dt
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        self.angle += self.ang_vel * dt
+
+        if world_w is not None:
+            min_x = 60.0
+            max_x = float(world_w - 60)
+            if self.x < min_x:
+                self.x = min_x
+                self.vx = abs(self.vx) * 0.45
+            elif self.x > max_x:
+                self.x = max_x
+                self.vx = -abs(self.vx) * 0.45
+
+        if self.y >= ground_y:
+            self.y = float(ground_y)
+            self.vx *= 0.42
+            self.ang_vel *= 0.45
+            if abs(self.vy) > 85.0:
+                self.vy = -abs(self.vy) * 0.28
+            else:
+                self.vy = 0.0
+                self.vx = 0.0
+                self.ang_vel = 0.0
+                self.settled = True
+        return True
+
+    def draw(self, screen: pygame.Surface, cam_x: float) -> None:
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.y))
+        if sx < -40 or sx > screen.get_width() + 40:
+            return
+
+        if self.kind == "head":
+            rad = max(3, int(round(self.length)))
+            pygame.draw.circle(screen, self.color, (sx, sy - rad), rad)
+            return
+
+        if self.kind == "helmet":
+            rad = max(5, int(round(self.length * 0.5)))
+            pygame.draw.arc(
+                screen,
+                self.color,
+                (sx - rad, sy - rad - 2, rad * 2, rad + 3),
+                0.0,
+                math.pi,
+                max(2, self.thickness),
+            )
+            pygame.draw.line(
+                screen, self.trim_color, (sx - rad, sy - 1), (sx + rad, sy - 1), 2
+            )
+            return
+
+        if self.kind == "hat":
+            half_w = max(8, int(round(self.length * 0.55)))
+            h = max(6, int(round(self.thickness * 2.2)))
+            pygame.draw.line(
+                screen, self.color, (sx - half_w, sy - 2), (sx + half_w, sy - 2), 2
+            )
+            pygame.draw.polygon(
+                screen,
+                self.color,
+                [
+                    (sx - half_w + 4, sy - 2),
+                    (sx, sy - 2 - h),
+                    (sx + half_w - 4, sy - 2),
+                ],
+            )
+            pygame.draw.line(
+                screen,
+                self.trim_color,
+                (sx - half_w + 5, sy - 3),
+                (sx + half_w - 5, sy - 3),
+                2,
+            )
+            return
+
+        if self.kind == "armor":
+            w = max(8, int(round(self.length)))
+            h = max(7, int(round(self.thickness * 1.8)))
+            rect = pygame.Rect(sx - w // 2, sy - h, w, h)
+            pygame.draw.rect(screen, self.color, rect, border_radius=2)
+            pygame.draw.rect(
+                screen, self.trim_color, rect, width=1, border_radius=2
+            )
+            return
+
+        if self.kind == "shield":
+            w = max(10, int(round(self.length)))
+            h = max(14, int(round(self.thickness * 1.6)))
+            rect = pygame.Rect(sx - w // 2, sy - h, w, h)
+            pygame.draw.rect(screen, (28, 32, 42), rect, border_radius=4)
+            pygame.draw.rect(
+                screen, self.trim_color, rect, width=2, border_radius=4
+            )
+            pygame.draw.rect(
+                screen,
+                (55, 118, 171),
+                (sx - w // 2 + 2, sy - h + 2, w - 4, h // 2 - 1),
+            )
+            pygame.draw.rect(
+                screen,
+                (255, 212, 59),
+                (sx - w // 2 + 2, sy - h // 2, w - 4, h // 2 - 2),
+            )
+            return
+
+        if self.kind == "quiver":
+            w = max(5, int(round(self.length)))
+            h = max(10, int(round(self.thickness * 2.0)))
+            rect = pygame.Rect(sx - w // 2, sy - h, w, h)
+            pygame.draw.rect(screen, self.color, rect, border_radius=2)
+            pygame.draw.line(
+                screen, self.trim_color, (sx, sy - h), (sx, sy - h - 6), 2
+            )
+            return
+
+        half = self.length * 0.5
+        x1 = sx - math.cos(self.angle) * half
+        y1 = sy - math.sin(self.angle) * half
+        x2 = sx + math.cos(self.angle) * half
+        y2 = sy + math.sin(self.angle) * half
+        pygame.draw.line(
+            screen,
+            self.color,
+            (int(round(x1)), int(round(y1))),
+            (int(round(x2)), int(round(y2))),
+            max(2, self.thickness),
+        )
+        if self.kind == "spear_tip":
+            tip_x = int(round(x2))
+            tip_y = int(round(y2))
+            perp_x = -math.sin(self.angle) * 4.0
+            perp_y = math.cos(self.angle) * 4.0
+            head_x = int(round(x2 + math.cos(self.angle) * 7.0))
+            head_y = int(round(y2 + math.sin(self.angle) * 7.0))
+            pygame.draw.polygon(
+                screen,
+                (222, 230, 242),
+                [
+                    (tip_x + int(round(perp_x)), tip_y + int(round(perp_y))),
+                    (head_x, head_y),
+                    (tip_x - int(round(perp_x)), tip_y - int(round(perp_y))),
+                ],
+            )
+
+
+class ArrowProjectile:
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        target_x: float,
+        target_y: float,
+        damage: int,
+        team: str,
+        intended_target: "Fighter | None" = None,
+    ):
+        self.x = x
+        self.y = y
+        self.damage = damage
+        self.team = team
+        self.intended_target = intended_target
+        self.active = True
+
+        play_bow_draw_sound()
+
+        dx = target_x - x
+        dy = target_y - y
+        flight_time = max(0.22, min(0.85, abs(dx) / 560.0))
+        gravity = 520.0
+        self.vx = dx / flight_time
+        self.vy = (dy - 0.5 * gravity * flight_time * flight_time) / flight_time
+        self.gravity = gravity
+
+    def update(
+        self,
+        dt: float,
+        enemies: list["Fighter"],
+        particles: list[SplatterParticle],
+        stains: list[BloodPuddle],
+        pieces: list[LimbPiece],
+        popups: list["DamagePopup"],
+        rng: random.Random,
+        ground_y: int,
+    ) -> None:
+        if not self.active or dt <= 0.0:
+            return
+        prev_x = self.x
+        prev_y = self.y
+        self.vy += self.gravity * dt
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+
+        if self.y >= ground_y + 2:
+            self.active = False
+            return
+
+        mid_x = (prev_x + self.x) * 0.5
+        mid_y = (prev_y + self.y) * 0.5
+
+        for enemy in enemies:
+            if not enemy.alive:
+                continue
+            hit_x = (
+                abs(enemy.x - self.x) <= 15.0
+                or abs(enemy.x - mid_x) <= 15.0
+                or (min(prev_x, self.x) - 10.0 <= enemy.x <= max(prev_x, self.x) + 10.0)
+            )
+            top_y = enemy.ground_y - 48.0
+            bot_y = enemy.ground_y + 5.0
+            hit_y = (top_y <= self.y <= bot_y) or (top_y <= mid_y <= bot_y)
+
+            if hit_x and hit_y:
+                if enemy.try_block_arrow_from_kind("archidon", rng):
+                    play_shield_block_sound()
+                    self.active = False
+                    enemy.hit_flash = 0.08
+                    popups.append(
+                        DamagePopup(
+                            enemy.x + rng.uniform(-5.0, 5.0),
+                            float(enemy.ground_y - 46.0),
+                            "BLOQUEO!",
+                            (165, 210, 255),
+                            vx=rng.uniform(-24.0, 24.0),
+                            vy=-rng.uniform(75.0, 105.0),
+                        )
+                    )
+                    return
+
+                if hasattr(enemy, "try_ninja_dodge") and enemy.try_ninja_dodge(rng):
+                    self.active = False
+                    popups.append(
+                        DamagePopup(
+                            enemy.x + rng.uniform(-5.0, 5.0),
+                            float(enemy.ground_y - 46.0),
+                            "ESQUIVE!",
+                            (140, 235, 255),
+                            vx=rng.uniform(-24.0, 24.0),
+                            vy=-rng.uniform(75.0, 105.0),
+                        )
+                    )
+                    return
+
+                play_arrow_impact_sound()
+                dmg_taken = min(enemy.hp, self.damage)
+                enemy.hp = max(0, enemy.hp - self.damage)
+                enemy.hit_flash = 0.14
+                popups.append(
+                    DamagePopup(
+                        enemy.x + rng.uniform(-6.0, 6.0),
+                        float(enemy.ground_y - 44.0),
+                        f"-{dmg_taken}",
+                        enemy.team_color,
+                        vx=rng.uniform(-36.0, 36.0),
+                        vy=-rng.uniform(80.0, 125.0),
+                    )
+                )
+                died = not enemy.alive
+                if died and hasattr(enemy, "notify_death_sound"):
+                    enemy.notify_death_sound()
+                enemy.spawn_splatter(particles, stains, rng, heavy=died)
+                if died and not enemy.death_splattered:
+                    enemy.death_splattered = True
+                    enemy.spawn_dismantle_pieces(pieces, rng)
+                self.active = False
+                return
+
+    def draw(self, screen: pygame.Surface, cam_x: float) -> None:
+        if not self.active:
+            return
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.y))
+        if sx < -30 or sx > screen.get_width() + 30:
+            return
+        ang = math.atan2(self.vy, self.vx)
+        tail_x = int(round(sx - math.cos(ang) * 14.0))
+        tail_y = int(round(sy - math.sin(ang) * 14.0))
+        pygame.draw.line(screen, (150, 96, 46), (tail_x, tail_y), (sx, sy), 2)
+        pygame.draw.circle(screen, (224, 232, 244), (sx, sy), 2)
+
+
+class ShurikenProjectile:
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        target_x: float,
+        target_y: float,
+        damage: int,
+        team: str,
+        is_crit: bool = False,
+        intended_target: "Fighter | None" = None,
+    ):
+        self.x = x
+        self.y = y
+        self.damage = damage
+        self.team = team
+        self.is_crit = is_crit
+        self.intended_target = intended_target
+        self.active = True
+        self.spin = 0.0
+
+        dx = target_x - x
+        dy = target_y - y
+        dist = max(1.0, math.hypot(dx, dy))
+        speed = 460.0
+        self.vx = (dx / dist) * speed
+        self.vy = (dy / dist) * speed
+        self.max_travel = min(290.0, dist + 45.0)
+        self.traveled = 0.0
+
+    def update(
+        self,
+        dt: float,
+        enemies: list["Fighter"],
+        particles: list[SplatterParticle],
+        stains: list[BloodPuddle],
+        pieces: list[LimbPiece],
+        popups: list["DamagePopup"],
+        rng: random.Random,
+        ground_y: int,
+    ) -> None:
+        if not self.active:
+            return
+        step_x = self.vx * dt
+        step_y = self.vy * dt
+        self.x += step_x
+        self.y += step_y
+        self.traveled += math.hypot(step_x, step_y)
+        self.spin += 26.0 * dt
+
+        if self.traveled >= self.max_travel or self.y >= ground_y + 4:
+            self.active = False
+            return
+
+        for enemy in enemies:
+            if not enemy.alive:
+                continue
+            if abs(enemy.x - self.x) <= 15.0 and (enemy.ground_y - 46) <= self.y <= (
+                enemy.ground_y + 4
+            ):
+                if hasattr(enemy, "try_ninja_dodge") and enemy.try_ninja_dodge(rng):
+                    self.active = False
+                    popups.append(
+                        DamagePopup(
+                            enemy.x + rng.uniform(-5.0, 5.0),
+                            float(enemy.ground_y - 46.0),
+                            "ESQUIVE!",
+                            (140, 235, 255),
+                            vx=rng.uniform(-24.0, 24.0),
+                            vy=-rng.uniform(75.0, 105.0),
+                        )
+                    )
+                    return
+
+                play_shuriken_impact_sound()
+                dmg_taken = min(enemy.hp, self.damage)
+                enemy.hp = max(0, enemy.hp - self.damage)
+                enemy.hit_flash = 0.14
+                popup_col = (255, 132, 20) if self.is_crit else enemy.team_color
+                popups.append(
+                    DamagePopup(
+                        enemy.x + rng.uniform(-6.0, 6.0),
+                        float(enemy.ground_y - 44.0),
+                        f"-{dmg_taken}",
+                        popup_col,
+                        vx=rng.uniform(-36.0, 36.0),
+                        vy=-rng.uniform(80.0, 125.0),
+                        is_crit=self.is_crit,
+                    )
+                )
+                died = not enemy.alive
+                if died and hasattr(enemy, "notify_death_sound"):
+                    enemy.notify_death_sound()
+                enemy.spawn_splatter(particles, stains, rng, heavy=died)
+                if died and not enemy.death_splattered:
+                    enemy.death_splattered = True
+                    enemy.spawn_dismantle_pieces(pieces, rng)
+                self.active = False
+                return
+
+    def draw(self, screen: pygame.Surface, cam_x: float) -> None:
+        if not self.active:
+            return
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.y))
+        if sx < -30 or sx > screen.get_width() + 30:
+            return
+
+        blade_col = (255, 165, 64) if self.is_crit else (228, 236, 248)
+        outline_col = (12, 14, 20)
+        arm_len = 6.0
+        for idx in range(4):
+            ang = self.spin + idx * (math.pi * 0.5)
+            perp = ang + math.pi * 0.5
+            tip_x = sx + math.cos(ang) * arm_len
+            tip_y = sy + math.sin(ang) * arm_len
+            side1_x = sx + math.cos(perp) * 2.0
+            side1_y = sy + math.sin(perp) * 2.0
+            side2_x = sx - math.cos(perp) * 2.0
+            side2_y = sy - math.sin(perp) * 2.0
+            pts = [
+                (sx, sy),
+                (int(round(side1_x)), int(round(side1_y))),
+                (int(round(tip_x)), int(round(tip_y))),
+                (int(round(side2_x)), int(round(side2_y))),
+            ]
+            pygame.draw.polygon(screen, outline_col, pts)
+            pygame.draw.polygon(screen, blade_col, pts)
+        pygame.draw.circle(
+            screen, TEAM_COLORS.get(self.team, (255, 214, 54)), (sx, sy), 2
+        )
+
+
+class DamagePopup:
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        text: str,
+        color: tuple[int, int, int],
+        vx: float = 0.0,
+        vy: float = -85.0,
+        is_crit: bool = False,
+    ):
+        self.x = x
+        self.y = y
+        self.text = text
+        self.color = color
+        self.vx = vx
+        self.vy = vy
+        self.is_crit = is_crit
+        self.age = 0.0
+        self.max_age = 0.72
+        self.active = True
+
+    def update(self, dt: float) -> None:
+        if not self.active:
+            return
+        self.age += dt
+        if self.age >= self.max_age:
+            self.active = False
+            return
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        self.vy += 190.0 * dt
+        self.vx *= 0.94
+
+    def draw(
+        self,
+        screen: pygame.Surface,
+        cam_x: float,
+        font: pygame.font.Font,
+    ) -> None:
+        if not self.active:
+            return
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.y))
+        if sx < -60 or sx > screen.get_width() + 60:
+            return
+        surf = font.render(self.text, True, self.color)
+        shadow = font.render(self.text, True, (14, 14, 18))
+        draw_x = sx - surf.get_width() // 2
+        draw_y = sy - surf.get_height() // 2
+        screen.blit(shadow, (draw_x + 1, draw_y + 1))
+        screen.blit(surf, (draw_x, draw_y))

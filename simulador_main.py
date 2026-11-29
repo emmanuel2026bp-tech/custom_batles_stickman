@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 import random
-import re
 import sys
 from typing import TYPE_CHECKING
 
@@ -45,20 +44,27 @@ from ui_screens import (
 if TYPE_CHECKING:
     from pygame.font import Font
 
-# 0 = frente (más cerca del centro: lanzatonios)
+# 0 = frente (más cerca del centro: lanzatonios / juggerknight)
 # 1 = medio (swords)
 # 2 = atrás (archidon)
 # 3 = último / retaguardia (shadowrath)
 _FORMATION_RANK: dict[str, int] = {
     "lanzatonio": 0,
     "lanzatonio_elite": 0,
+    "juggerknight": 0,
     "sword": 1,
     "archidon": 2,
     "shadowrath": 3,
     "ninja": 3,
 }
 
-_MELEE_KINDS: set[str] = {"lanzatonio", "sword", "shadowrath", "ninja"}
+_MELEE_KINDS: set[str] = {
+    "lanzatonio",
+    "juggerknight",
+    "sword",
+    "shadowrath",
+    "ninja",
+}
 
 
 def _canonical_kind(raw_kind: object) -> str:
@@ -67,6 +73,8 @@ def _canonical_kind(raw_kind: object) -> str:
     candidate = norm or text
     if "lanza" in candidate:
         return "lanzatonio"
+    if "jugger" in candidate:
+        return "juggerknight"
     if "sword" in candidate or "espada" in candidate:
         return "sword"
     if "archi" in candidate or "arco" in candidate:
@@ -97,7 +105,7 @@ def _resolve_formation_rank(raw_kind: str) -> int:
     if norm in _FORMATION_RANK:
         return _FORMATION_RANK[norm]
     raw_low = raw_kind.strip().lower()
-    if "lanza" in raw_low:
+    if "lanza" in raw_low or "jugger" in raw_low:
         return 0
     if "sword" in raw_low or "espada" in raw_low:
         return 1
@@ -138,7 +146,9 @@ def _build_team_fighters(
     ideal_step = 16.0
     ideal_gap = 24.0
     max_rank = max((_resolve_formation_rank(k) for _, k in ordered), default=0)
-    needed_span = max(1.0, (n_units - 1) * ideal_step + max(0, max_rank) * ideal_gap)
+    needed_span = max(
+        1.0, (n_units - 1) * ideal_step + max(0, max_rank) * ideal_gap
+    )
     scale = min(1.0, (avail_span * 0.88) / needed_span)
 
     step_x = ideal_step * scale
@@ -148,7 +158,11 @@ def _build_team_fighters(
     for slot_idx, (orig_idx, raw_kind) in enumerate(ordered):
         kind = normalize_kind(raw_kind)
         rank = _resolve_formation_rank(raw_kind)
-        offset = slot_idx * step_x + max(0, rank) * line_gap + rng.uniform(-2.5, 2.5)
+        offset = (
+            slot_idx * step_x
+            + max(0, rank) * line_gap
+            + rng.uniform(-2.5, 2.5)
+        )
         if team == "A":
             x = max(min_x, min(max_x, front_x - offset))
         else:
@@ -183,7 +197,9 @@ def _spread_melee_combatants(
         return
 
     engaged = [
-        f for f in melee_allies if min(abs(e.x - f.x) for e in alive_enemies) < 85.0
+        f
+        for f in melee_allies
+        if min(abs(e.x - f.x) for e in alive_enemies) < 85.0
     ]
     if len(engaged) >= 2:
         cluster_center_x = sum(f.x for f in engaged) / len(engaged)
@@ -195,7 +211,8 @@ def _spread_melee_combatants(
                     min_x,
                     min(
                         max_x,
-                        f.x + math.copysign(min(pull_step, abs(delta) * 0.22), delta),
+                        f.x
+                        + math.copysign(min(pull_step, abs(delta) * 0.22), delta),
                     ),
                 )
 
@@ -234,66 +251,6 @@ def _spread_melee_combatants(
 
                 fa.x = max(min_x, min(max_x, na))
                 fb.x = max(min_x, min(max_x, nb))
-
-
-def _strip_critical_from_popups(
-    popups: list[DamagePopup],
-    seen_popup_ids: set[int],
-) -> None:
-    """Elimina marcas o bonificaciones de daño crítico en los popups de daño."""
-    existing_ids = {id(pop) for pop in popups}
-    seen_popup_ids.intersection_update(existing_ids)
-
-    for popup in popups:
-        pid = id(popup)
-        if pid in seen_popup_ids:
-            continue
-        seen_popup_ids.add(pid)
-
-        for flag_attr in ("is_crit", "crit", "critical", "is_critical"):
-            if hasattr(popup, flag_attr) and isinstance(getattr(popup, flag_attr), bool):
-                setattr(popup, flag_attr, False)
-
-        for text_attr in ("text", "label", "msg"):
-            if hasattr(popup, text_attr) and isinstance(getattr(popup, text_attr), str):
-                raw_txt = getattr(popup, text_attr)
-                cleaned = re.sub(r"[!¡★✦]+", "", raw_txt).strip()
-                cleaned = re.sub(
-                    r"\b(crit|crítico|critico)\b[:\s-]*",
-                    "",
-                    cleaned,
-                    flags=re.IGNORECASE,
-                ).strip()
-                if cleaned != raw_txt:
-                    setattr(popup, text_attr, cleaned or raw_txt)
-
-        if hasattr(popup, "font_size") and isinstance(getattr(popup, "font_size"), (int, float)):
-            if getattr(popup, "font_size") > 12:
-                setattr(popup, "font_size", 11)
-
-        if hasattr(popup, "color") and isinstance(getattr(popup, "color"), tuple):
-            col = getattr(popup, "color")
-            if len(col) == 3 and col[0] > 235 and col[1] < 120:
-                setattr(popup, "color", (245, 245, 245))
-
-
-def _apply_no_crit_to_fighters(
-    fighters_a: list[Fighter],
-    fighters_b: list[Fighter],
-) -> None:
-    """Anula probabilidad o multiplicador de crítico en unidades si exponen dichos atributos."""
-    for f in fighters_a + fighters_b:
-        for attr in (
-            "crit_chance",
-            "crit_prob",
-            "critical_chance",
-            "crit_rate",
-            "crit_mult",
-            "crit_multiplier",
-            "critical_multiplier",
-        ):
-            if hasattr(f, attr) and isinstance(getattr(f, attr), (int, float)):
-                setattr(f, attr, 1.0 if "mult" in attr else 0.0)
 
 
 def _halve_blood_particles(
@@ -341,7 +298,9 @@ def _boost_flying_pieces(
                 if isinstance(val, (int, float)):
                     if abs(val) < 15.0:
                         direction = rng.choice((-1.0, 1.0))
-                        setattr(piece, vx_attr, direction * rng.uniform(140.0, 230.0))
+                        setattr(
+                            piece, vx_attr, direction * rng.uniform(140.0, 230.0)
+                        )
                     else:
                         setattr(piece, vx_attr, val * h_scale)
                     break
@@ -359,7 +318,9 @@ def _boost_flying_pieces(
         if eff_dt > 0.0 and hasattr(piece, "x"):
             cur_vx = 0.0
             for vx_attr in ("vx", "vel_x", "dx"):
-                if hasattr(piece, vx_attr) and isinstance(getattr(piece, vx_attr), (int, float)):
+                if hasattr(piece, vx_attr) and isinstance(
+                    getattr(piece, vx_attr), (int, float)
+                ):
                     cur_vx = float(getattr(piece, vx_attr))
                     break
             piece.x += cur_vx * eff_dt * 0.45
@@ -400,7 +361,10 @@ def _unstuck_edge_fighters(
         if stuck_timers.get(fid, 0.0) >= 0.45:
             stuck_timers[fid] = 0.0
             inward_dir = 1.0 if f.x < center_x else -1.0
-            f.x = max(left_edge + 14.0, min(right_edge - 14.0, f.x + inward_dir * 18.0))
+            f.x = max(
+                left_edge + 14.0,
+                min(right_edge - 14.0, f.x + inward_dir * 18.0),
+            )
             if hasattr(f, "vx"):
                 f.vx = inward_dir * 85.0
             if hasattr(f, "facing"):
@@ -431,7 +395,9 @@ def _shift_entities_y(
         for obj in collection:
             if hasattr(obj, "y") and isinstance(getattr(obj, "y"), (int, float)):
                 obj.y += delta_y
-            if hasattr(obj, "ground_y") and isinstance(getattr(obj, "ground_y"), (int, float)):
+            if hasattr(obj, "ground_y") and isinstance(
+                getattr(obj, "ground_y"), (int, float)
+            ):
                 obj.ground_y = new_ground_y
 
 
@@ -538,7 +504,6 @@ def _run_combat_loop(
 
     fighters_a = _build_team_fighters(roster_a, "A", ground_y, world_w, rng)
     fighters_b = _build_team_fighters(roster_b, "B", ground_y, world_w, rng)
-    _apply_no_crit_to_fighters(fighters_a, fighters_b)
 
     stuck_timers: dict[int, float] = {}
     last_pos: dict[int, float] = {
@@ -553,7 +518,6 @@ def _run_combat_loop(
     arrows: list[ArrowProjectile] = []
     shurikens: list[ShurikenProjectile] = []
     popups: list[DamagePopup] = []
-    seen_popup_ids: set[int] = set()
 
     cam_x = max(
         0.0,
@@ -568,7 +532,9 @@ def _run_combat_loop(
     winner_team: str | None = None
     elapsed_time = 0.0
 
-    def _sync_screen_and_entities(target_screen: pygame.Surface) -> tuple[pygame.Surface, int, int, int]:
+    def _sync_screen_and_entities(
+        target_screen: pygame.Surface,
+    ) -> tuple[pygame.Surface, int, int, int]:
         nonlocal ground_y, world_w
         cur_screen = pygame.display.get_surface() or target_screen
         prev_gy = ground_y
@@ -662,21 +628,31 @@ def _run_combat_loop(
                     restart_rect = pause_buttons.get("restart")
                     resume_rect = pause_buttons.get("resume")
                     editor_rect = pause_buttons.get("editor")
-                    if restart_rect is not None and restart_rect.collidepoint(mx, my):
+                    if restart_rect is not None and restart_rect.collidepoint(
+                        mx, my
+                    ):
                         return "restart"
-                    if resume_rect is not None and resume_rect.collidepoint(mx, my):
+                    if resume_rect is not None and resume_rect.collidepoint(
+                        mx, my
+                    ):
                         paused = False
                         continue
-                    if editor_rect is not None and editor_rect.collidepoint(mx, my):
+                    if editor_rect is not None and editor_rect.collidepoint(
+                        mx, my
+                    ):
                         return "editor"
                     continue
 
                 if winner_team is not None:
                     restart_rect = end_buttons.get("restart")
                     editor_rect = end_buttons.get("editor")
-                    if restart_rect is not None and restart_rect.collidepoint(mx, my):
+                    if restart_rect is not None and restart_rect.collidepoint(
+                        mx, my
+                    ):
                         return "restart"
-                    if editor_rect is not None and editor_rect.collidepoint(mx, my):
+                    if editor_rect is not None and editor_rect.collidepoint(
+                        mx, my
+                    ):
                         return "editor"
                     continue
 
@@ -701,8 +677,6 @@ def _run_combat_loop(
             eff_dt = dt * sim_speed
             if winner_team is None:
                 elapsed_time += eff_dt
-
-            _apply_no_crit_to_fighters(fighters_a, fighters_b)
 
             for f in fighters_a:
                 f.update(
@@ -745,7 +719,9 @@ def _run_combat_loop(
             )
 
             for arrow in arrows:
-                enemies_for_arrow = fighters_b if arrow.team == "A" else fighters_a
+                enemies_for_arrow = (
+                    fighters_b if arrow.team == "A" else fighters_a
+                )
                 arrow.update(
                     eff_dt,
                     enemies_for_arrow,
@@ -774,15 +750,18 @@ def _run_combat_loop(
                 )
             shurikens = [s for s in shurikens if s.active]
 
-            particles = _halve_blood_particles(particles, seen_particle_ids, rng)
+            particles = _halve_blood_particles(
+                particles, seen_particle_ids, rng
+            )
             _boost_flying_pieces(pieces, boosted_piece_ids, eff_dt, rng)
-            _strip_critical_from_popups(popups, seen_popup_ids)
 
             particles = [
                 p for p in particles if p.update(eff_dt, ground_y, stains)
             ]
             pieces = [
-                piece for piece in pieces if piece.update(eff_dt, ground_y, world_w)
+                piece
+                for piece in pieces
+                if piece.update(eff_dt, ground_y, world_w)
             ]
             for popup in popups:
                 popup.update(eff_dt)
