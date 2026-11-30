@@ -62,7 +62,6 @@ JUGGER_CHARGE_MAX_DURATION: float = 1.25
 JUGGER_CHARGE_ROLL_COOLDOWN: float = 15.0
 JUGGER_CHARGE_TRAIL_INTERVAL: float = 0.035
 ECLIPSO_FLIGHT_ALTITUDE_PX: float = 120.0
-ECLIPSO_SHURIKEN_DAMAGE_MULT: float = 0.50
 MIN_ENEMY_GAP_PX: float = 8.0
 ARROW_PROJECTILE_SPEED: float = 560.0
 SHURIKEN_PROJECTILE_SPEED: float = 460.0
@@ -1237,19 +1236,19 @@ class Fighter:
         crowd_push = self._compute_crowd_push(allies, enemies, target)
         self._update_pile_offset(dt, allies, enemies, dist)
 
+        in_normal_attack_range = dist <= self.attack_range
         must_use_shuriken = (
             self.kind == "ninja"
             and target.is_flying
             and self.shurikens_remaining > 0
         )
         can_throw_shuriken = (
-    self.kind == "ninja"
-    and shurikens is not None
-    and self.shurikens_remaining > 0
-    and dist > self.attack_range
-    and dist <= self.ranged_range
-    )
-        
+            self.kind == "ninja"
+            and shurikens is not None
+            and self.shurikens_remaining > 0
+            and dist <= self.ranged_range
+            and (target.is_flying or not in_normal_attack_range)
+        )
 
         target_y = (
             float(target.ground_y - ECLIPSO_FLIGHT_ALTITUDE_PX - 24.0)
@@ -1282,15 +1281,10 @@ class Fighter:
                 if self.shurikens_remaining <= 0:
                     self.shurikens_remaining = 0
                     self.shuriken_reload_timer = self.shuriken_reload_duration
-                eclipsor_shuriken_mult = (
-                    ECLIPSO_SHURIKEN_DAMAGE_MULT
-                    if target.kind == "eclipsor"
-                    else 1.0
-                )
                 shuriken_dmg = self.compute_damage_against(
                     target,
                     rng,
-                    damage_mult=self.shuriken_damage_mult * eclipsor_shuriken_mult,
+                    damage_mult=self.shuriken_damage_mult,
                 )
                 if self.last_attack_was_crit:
                     play_crit_hit_sound()
@@ -1332,145 +1326,162 @@ class Fighter:
             if abs(self.x - prev_x) > 0.05:
                 self.walk_phase += dt * (effective_speed * 0.14)
         else:
-            if not self.is_flying and self.kind != "archidon" and abs(crowd_push) > 0.05:
-                prev_x = self.x
-                adjusted_x = self.x + crowd_push * (effective_speed * 0.20) * dt
-                adjusted_x = max(60.0, min(float(world_w - 60), adjusted_x))
-                adjusted_x = self._clamp_behind_allied_lanzatonios(
-                    adjusted_x, allies
-                )
-                adjusted_x = self._prevent_enemy_pass_through(
-                    adjusted_x, live_enemies
-                )
-                if abs(target.x - adjusted_x) <= self.attack_range:
-                    self.x = adjusted_x
-                    if dt > 0.0:
-                        self.vx = (self.x - prev_x) / dt
-
-            triggered_charge_hit = self.kind == "juggerknight" and self.is_charging
-            if triggered_charge_hit or self.atk_timer <= 0.0:
-                self.atk_timer = self.cooldown
-                dmg = self.compute_damage_against(target, rng)
-                if triggered_charge_hit:
-                    self.is_charging = False
-                    self.charge_timer = 0.0
-                    self.charge_trail_timer = 0.0
-                if self.kind in ("archidon", "eclipsor"):
-                    bow_origin_x = self.x + direction * 12.0
-                    aim_x, aim_y = predict_aim_point(
-                        bow_origin_x,
-                        origin_y,
-                        target.x,
-                        target_y,
-                        target.vx,
-                        target.vy,
-                        ARROW_PROJECTILE_SPEED,
-                        lead_factor=0.78,
-                        max_lead_time=0.80,
+            if not (self.kind == "ninja" and target.is_flying):
+                if (
+                    not self.is_flying
+                    and self.kind != "archidon"
+                    and abs(crowd_push) > 0.05
+                ):
+                    prev_x = self.x
+                    adjusted_x = self.x + crowd_push * (effective_speed * 0.20) * dt
+                    adjusted_x = max(60.0, min(float(world_w - 60), adjusted_x))
+                    adjusted_x = self._clamp_behind_allied_lanzatonios(
+                        adjusted_x, allies
                     )
-                    arrows.append(
-                        ArrowProjectile(
+                    adjusted_x = self._prevent_enemy_pass_through(
+                        adjusted_x, live_enemies
+                    )
+                    if abs(target.x - adjusted_x) <= self.attack_range:
+                        self.x = adjusted_x
+                        if dt > 0.0:
+                            self.vx = (self.x - prev_x) / dt
+
+                triggered_charge_hit = (
+                    self.kind == "juggerknight" and self.is_charging
+                )
+                if triggered_charge_hit or self.atk_timer <= 0.0:
+                    self.atk_timer = self.cooldown
+                    dmg = self.compute_damage_against(target, rng)
+                    if triggered_charge_hit:
+                        self.is_charging = False
+                        self.charge_timer = 0.0
+                        self.charge_trail_timer = 0.0
+                    if self.kind in ("archidon", "eclipsor"):
+                        bow_origin_x = self.x + direction * 12.0
+                        aim_x, aim_y = predict_aim_point(
                             bow_origin_x,
                             origin_y,
-                            aim_x,
-                            aim_y,
-                            dmg,
-                            self.team,
-                            target,
+                            target.x,
+                            target_y,
+                            target.vx,
+                            target.vy,
+                            ARROW_PROJECTILE_SPEED,
+                            lead_factor=0.78,
+                            max_lead_time=0.80,
                         )
-                    )
-                else:
-                    self._play_attack_sound()
-                    if self.last_attack_was_charge:
-                        self.spawn_charge_impact_dust(
-                            dust, target.x, direction, rng
-                        )
-
-                    if target.try_global_block(self.kind, rng):
-                        play_shield_block_sound()
-                        target.hit_flash = 0.08
-                        popups.append(
-                            DamagePopup(
-                                target.x + rng.uniform(-5.0, 5.0),
-                                float(target.ground_y - 46.0),
-                                "BLOQUEO!",
-                                BLOCK_POPUP_COLOR,
-                                vx=rng.uniform(-24.0, 24.0),
-                                vy=-rng.uniform(75.0, 105.0),
+                        arrows.append(
+                            ArrowProjectile(
+                                bow_origin_x,
+                                origin_y,
+                                aim_x,
+                                aim_y,
+                                dmg,
+                                self.team,
+                                target,
                             )
                         )
                     else:
-                        dmg_taken = min(target.hp, dmg)
-                        target.hp = max(0, target.hp - dmg)
-                        target.hit_flash = 0.14
-                        if self.last_attack_was_leap:
-                            popup_txt = f"SALTO -{dmg_taken}!"
-                            popup_col = LEAP_POPUP_COLOR
-                            is_crit = False
-                        elif (
-                            self.last_attack_was_charge
-                            and self.last_attack_was_crit
-                        ):
-                            popup_txt = f"EMBESTIDA CRIT -{dmg_taken}!"
-                            popup_col = CRIT_POPUP_COLOR
-                            is_crit = True
-                        elif self.last_attack_was_charge:
-                            popup_txt = f"EMBESTIDA -{dmg_taken}!"
-                            popup_col = CHARGE_POPUP_COLOR
-                            is_crit = False
-                        elif self.last_attack_was_crit:
-                            popup_txt = f"CRIT -{dmg_taken}!"
-                            popup_col = CRIT_POPUP_COLOR
-                            is_crit = True
-                        else:
-                            popup_txt = f"-{dmg_taken}"
-                            popup_col = target.team_color
-                            is_crit = False
-                        self._apply_jugger_knockback(
-                            target,
-                            direction,
-                            world_w,
-                            is_crit=is_crit,
-                            is_charge=self.last_attack_was_charge,
-                        )
-                        stun_applied = False
-                        if self.last_attack_was_charge and target.alive:
-                            stun_applied = target.try_apply_stun(
-                                duration=self.charge_stun_duration,
-                                immunity_duration=target.stun_immunity_duration,
+                        self._play_attack_sound()
+                        if self.last_attack_was_charge:
+                            self.spawn_charge_impact_dust(
+                                dust, target.x, direction, rng
                             )
-                        target_alt_offset = (
-                            ECLIPSO_FLIGHT_ALTITUDE_PX if target.is_flying else 0.0
-                        )
-                        popups.append(
-                            DamagePopup(
-                                target.x + rng.uniform(-6.0, 6.0),
-                                float(target.ground_y - target_alt_offset - 44.0),
-                                popup_txt,
-                                popup_col,
-                                vx=rng.uniform(-42.0, 42.0),
-                                vy=-rng.uniform(85.0, 135.0),
-                                is_crit=is_crit or self.last_attack_was_charge,
-                            )
-                        )
-                        if stun_applied:
+
+                        if target.try_global_block(self.kind, rng):
+                            play_shield_block_sound()
+                            target.hit_flash = 0.08
                             popups.append(
                                 DamagePopup(
                                     target.x + rng.uniform(-5.0, 5.0),
-                                    float(target.ground_y - target_alt_offset - 58.0),
-                                    "ATURDIDO!",
-                                    STUN_POPUP_COLOR,
-                                    vx=rng.uniform(-18.0, 18.0),
-                                    vy=-rng.uniform(65.0, 90.0),
+                                    float(target.ground_y - 46.0),
+                                    "BLOQUEO!",
+                                    BLOCK_POPUP_COLOR,
+                                    vx=rng.uniform(-24.0, 24.0),
+                                    vy=-rng.uniform(75.0, 105.0),
                                 )
                             )
-                        died = not target.alive
-                        if died:
-                            target.notify_death_sound()
-                        target.spawn_splatter(particles, stains, rng, heavy=died)
-                        if died and not target.death_splattered:
-                            target.death_splattered = True
-                            target.spawn_dismantle_pieces(pieces, rng)
+                        else:
+                            dmg_taken = min(target.hp, dmg)
+                            target.hp = max(0, target.hp - dmg)
+                            target.hit_flash = 0.14
+                            if self.last_attack_was_leap:
+                                popup_txt = f"SALTO -{dmg_taken}!"
+                                popup_col = LEAP_POPUP_COLOR
+                                is_crit = False
+                            elif (
+                                self.last_attack_was_charge
+                                and self.last_attack_was_crit
+                            ):
+                                popup_txt = f"EMBESTIDA CRIT -{dmg_taken}!"
+                                popup_col = CRIT_POPUP_COLOR
+                                is_crit = True
+                            elif self.last_attack_was_charge:
+                                popup_txt = f"EMBESTIDA -{dmg_taken}!"
+                                popup_col = CHARGE_POPUP_COLOR
+                                is_crit = False
+                            elif self.last_attack_was_crit:
+                                popup_txt = f"CRIT -{dmg_taken}!"
+                                popup_col = CRIT_POPUP_COLOR
+                                is_crit = True
+                            else:
+                                popup_txt = f"-{dmg_taken}"
+                                popup_col = target.team_color
+                                is_crit = False
+                            self._apply_jugger_knockback(
+                                target,
+                                direction,
+                                world_w,
+                                is_crit=is_crit,
+                                is_charge=self.last_attack_was_charge,
+                            )
+                            stun_applied = False
+                            if self.last_attack_was_charge and target.alive:
+                                stun_applied = target.try_apply_stun(
+                                    duration=self.charge_stun_duration,
+                                    immunity_duration=target.stun_immunity_duration,
+                                )
+                            target_alt_offset = (
+                                ECLIPSO_FLIGHT_ALTITUDE_PX
+                                if target.is_flying
+                                else 0.0
+                            )
+                            popups.append(
+                                DamagePopup(
+                                    target.x + rng.uniform(-6.0, 6.0),
+                                    float(
+                                        target.ground_y - target_alt_offset - 44.0
+                                    ),
+                                    popup_txt,
+                                    popup_col,
+                                    vx=rng.uniform(-42.0, 42.0),
+                                    vy=-rng.uniform(85.0, 135.0),
+                                    is_crit=is_crit or self.last_attack_was_charge,
+                                )
+                            )
+                            if stun_applied:
+                                popups.append(
+                                    DamagePopup(
+                                        target.x + rng.uniform(-5.0, 5.0),
+                                        float(
+                                            target.ground_y
+                                            - target_alt_offset
+                                            - 58.0
+                                        ),
+                                        "ATURDIDO!",
+                                        STUN_POPUP_COLOR,
+                                        vx=rng.uniform(-18.0, 18.0),
+                                        vy=-rng.uniform(65.0, 90.0),
+                                    )
+                                )
+                            died = not target.alive
+                            if died:
+                                target.notify_death_sound()
+                            target.spawn_splatter(
+                                particles, stains, rng, heavy=died
+                            )
+                            if died and not target.death_splattered:
+                                target.death_splattered = True
+                                target.spawn_dismantle_pieces(pieces, rng)
 
         if not self.is_flying and self.kind != "archidon":
             pre_sep_x = self.x
