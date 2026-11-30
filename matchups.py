@@ -10,6 +10,7 @@ UNIT_POP_COST: dict[str, int] = {
     "archidon": 2,
     "lanzatonio": 3,
     "ninja": 4,
+    "eclipsor": 4,
     "juggerknight": 5,
 }
 
@@ -42,6 +43,7 @@ def _build_matchups_from_presets() -> dict[str, dict[str, object]]:
                 "sword": 24,
                 "archidon": 20,
                 "ninja": 12,
+                "eclipsor": 0,
             },
             "team_b": {
                 "juggerknight": 12,
@@ -49,6 +51,7 @@ def _build_matchups_from_presets() -> dict[str, dict[str, object]]:
                 "sword": 24,
                 "archidon": 20,
                 "ninja": 12,
+                "eclipsor": 0,
             },
         }
     return built
@@ -76,6 +79,9 @@ _ALIASES = {
     "shadowrath": "ninja",
     "shadowraths": "ninja",
     "shinobi": "ninja",
+    "eclipsor": "eclipsor",
+    "eclipso": "eclipsor",
+    "eclipse": "eclipsor",
     "juggerknight": "juggerknight",
     "juggerknights": "juggerknight",
     "jugger": "juggerknight",
@@ -108,6 +114,7 @@ def counts_from_roster(roster: Iterable[str]) -> dict[str, int]:
         "archidon": 0,
         "lanzatonio": 0,
         "ninja": 0,
+        "eclipsor": 0,
         "juggerknight": 0,
     }
     for raw_kind in roster:

@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 
 # 0 = vanguardia pesada (más cerca del centro: juggerknight / lanzatonio)
 # 1 = segunda línea / medio (sword)
-# 2 = retaguardia a distancia (archidon)
+# 2 = retaguardia a distancia / aire (archidon / eclipsor)
 # 3 = flanqueo / última fila (shadowrath / ninja)
 _FORMATION_RANK: dict[str, int] = {
     "juggerknight": 0,
@@ -56,6 +56,7 @@ _FORMATION_RANK: dict[str, int] = {
     "lanzatonio_elite": 0,
     "sword": 1,
     "archidon": 2,
+    "eclipsor": 2,
     "shadowrath": 3,
     "ninja": 3,
 }
@@ -87,6 +88,8 @@ def _canonical_kind(raw_kind: object) -> str:
         return "sword"
     if "archi" in candidate or "arco" in candidate:
         return "archidon"
+    if "eclips" in candidate:
+        return "eclipsor"
     if "shadow" in candidate or "ninja" in candidate:
         return "shadowrath"
     return candidate
@@ -117,7 +120,7 @@ def _resolve_formation_rank(raw_kind: str) -> int:
         return 0
     if "sword" in raw_low or "espada" in raw_low:
         return 1
-    if "archi" in raw_low or "arco" in raw_low:
+    if "archi" in raw_low or "arco" in raw_low or "eclips" in raw_low:
         return 2
     if "shadow" in raw_low or "ninja" in raw_low:
         return 3
@@ -169,7 +172,6 @@ def _build_team_fighters(
         rank = _resolve_formation_rank(raw_kind)
         is_heavy = canon in _HEAVY_KINDS or rank == 0
 
-        # Las unidades pesadas encabezan la formación; el resto se escalona detrás
         depth_offset = (
             slot_idx * (step_x * 0.65) + rng.uniform(-2.0, 2.0)
             if is_heavy

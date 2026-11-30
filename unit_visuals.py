@@ -3,6 +3,10 @@ import pygame
 
 # aqui van los disenos de unidades, no alterar ni borrar contenido en este modulo
 
+ECLIPSO_FLIGHT_ALTITUDE_PX: float = 120.0
+ECLIPSO_TEAM_B_BODY_COLOR: tuple[int, int, int] = (198, 44, 48)
+
+
 def draw_python_shield(
     screen: pygame.Surface,
     cx: int,
@@ -428,6 +432,303 @@ def draw_juggerknight_visual(
     )
 
 
+def _draw_eclipsor_wing(
+    screen: pygame.Surface,
+    shoulder_x: float,
+    shoulder_y: float,
+    facing: float,
+    flap_wave: float,
+    fill_color: tuple[int, int, int],
+    trim_color: tuple[int, int, int],
+) -> None:
+    """Dibuja un ala membranosa oscura que sube y baja en el eje vertical."""
+    vertical_lift = flap_wave * 11.0
+    tip_dip = flap_wave * 16.0
+    mid_dip = flap_wave * 9.0
+
+    raw_points = [
+        (0.0, 2.0),
+        (-10.0 * facing, -16.0 + vertical_lift * 0.8),
+        (-24.0 * facing, -24.0 + vertical_lift),
+        (-36.0 * facing, -17.0 + tip_dip * 0.7),
+        (-30.0 * facing, -9.0 + tip_dip),
+        (-21.0 * facing, -11.0 + mid_dip),
+        (-14.0 * facing, -2.0 + mid_dip * 0.8),
+        (-6.0 * facing, 5.0 + vertical_lift * 0.4),
+    ]
+
+    points = [
+        (int(round(shoulder_x + px)), int(round(shoulder_y + py)))
+        for px, py in raw_points
+    ]
+
+    if len(points) >= 3:
+        pygame.draw.polygon(screen, fill_color, points)
+        pygame.draw.polygon(screen, trim_color, points, 2)
+
+
+def _draw_eclipsor_horns(
+    screen: pygame.Surface,
+    head_x: float,
+    head_y: float,
+    facing: float,
+    horn_color: tuple[int, int, int],
+    trim_color: tuple[int, int, int],
+) -> None:
+    """Dibuja cuernitos pequeños en forma de triángulo sobre la cabeza."""
+    main_horn = [
+        (head_x + facing * 0.5, head_y - 4.0),
+        (head_x + facing * 3.5, head_y - 4.5),
+        (head_x + facing * 4.5, head_y - 9.0),
+    ]
+    pts_main = [(int(round(px)), int(round(py))) for px, py in main_horn]
+    pygame.draw.polygon(screen, horn_color, pts_main)
+    pygame.draw.polygon(screen, trim_color, pts_main, 1)
+
+    back_horn = [
+        (head_x - facing * 2.5, head_y - 3.5),
+        (head_x + facing * 0.2, head_y - 4.0),
+        (head_x + facing * 0.8, head_y - 8.0),
+    ]
+    pts_back = [(int(round(px)), int(round(py))) for px, py in back_horn]
+    pygame.draw.polygon(screen, horn_color, pts_back)
+    pygame.draw.polygon(screen, trim_color, pts_back, 1)
+
+
+def _draw_eclipsor_bow(
+    screen: pygame.Surface,
+    hand_x: float,
+    hand_y: float,
+    facing: float,
+    bow_color: tuple[int, int, int],
+    string_color: tuple[int, int, int],
+) -> None:
+    """Dibuja el arco conectado directamente a la mano sin separar el brazo."""
+    bow_x = hand_x + facing * 2.0
+    top_tip = (bow_x - facing * 2.0, hand_y - 14.0)
+    mid_curve = (bow_x + facing * 7.0, hand_y)
+    bot_tip = (bow_x - facing * 2.0, hand_y + 14.0)
+
+    pygame.draw.lines(
+        screen,
+        bow_color,
+        False,
+        [
+            (int(round(p[0])), int(round(p[1])))
+            for p in (top_tip, mid_curve, bot_tip)
+        ],
+        3,
+    )
+
+    nock_point = (bow_x - facing * 2.0, hand_y)
+    pygame.draw.lines(
+        screen,
+        string_color,
+        False,
+        [
+            (int(round(top_tip[0])), int(round(top_tip[1]))),
+            (int(round(nock_point[0])), int(round(nock_point[1]))),
+            (int(round(bot_tip[0])), int(round(bot_tip[1]))),
+        ],
+        1,
+    )
+
+    arrow_tail = (hand_x - facing * 1.0, hand_y)
+    arrow_tip = (bow_x + facing * 13.0, hand_y)
+    pygame.draw.line(
+        screen,
+        bow_color,
+        (int(round(arrow_tail[0])), int(round(arrow_tail[1]))),
+        (int(round(arrow_tip[0])), int(round(arrow_tip[1]))),
+        2,
+    )
+
+
+def draw_eclipsor_visual(
+    screen: pygame.Surface,
+    font_small: pygame.font.Font,
+    *,
+    sx: int,
+    sy: int,
+    facing: int,
+    team: str = "A",
+    team_color: tuple[int, int, int],
+    hp: int,
+    max_hp: int,
+    walk_phase: float,
+    atk_timer: float,
+    cooldown: float,
+    flash: bool,
+) -> None:
+    """Dibuja al Eclipsor volando, batiendo sus alas y apuntando con su arco."""
+    _ = (atk_timer, cooldown)
+    time_sec = pygame.time.get_ticks() * 0.001
+    flight_altitude = ECLIPSO_FLIGHT_ALTITUDE_PX
+    bob_offset = math.sin(time_sec * 4.5 + walk_phase) * 4.5
+    base_y = float(sy) - flight_altitude + bob_offset
+
+    flap_speed = 9.0
+    flap_wave = math.sin(time_sec * flap_speed + walk_phase)
+
+    if flash:
+        body_dark = (255, 255, 255)
+    elif team == "B":
+        body_dark = ECLIPSO_TEAM_B_BODY_COLOR
+    else:
+        body_dark = (24, 26, 32)
+    horn_col = (255, 255, 255) if flash else (46, 50, 62)
+    wing_fill = (245, 245, 245) if flash else (76, 80, 92)
+    wing_outline = (255, 255, 255) if flash else (34, 36, 44)
+    bow_col = (255, 255, 255) if flash else (30, 32, 38)
+    string_col = (210, 215, 225)
+    hp_col = (255, 255, 255) if flash else team_color
+
+    hip_x = float(sx)
+    hip_y = base_y - 16.0
+    shoulder_x = float(sx) + facing * 2.0
+    shoulder_y = base_y - 30.0
+    head_x = shoulder_x + facing * 1.5
+    head_y = shoulder_y - 7.5
+
+    _draw_eclipsor_wing(
+        screen,
+        shoulder_x - facing * 2.0,
+        shoulder_y - 1.0,
+        float(facing),
+        math.sin(time_sec * flap_speed + walk_phase - 0.35),
+        (56, 60, 72) if not flash else (235, 235, 235),
+        wing_outline,
+    )
+
+    quiver_start = (
+        int(round(shoulder_x - facing * 3.0)),
+        int(round(shoulder_y - 2.0)),
+    )
+    quiver_end = (
+        int(round(hip_x - facing * 9.0)),
+        int(round(hip_y + 7.0)),
+    )
+    pygame.draw.line(screen, body_dark, quiver_start, quiver_end, 5)
+
+    leg_swing = math.sin(time_sec * 5.0 + walk_phase) * 0.25
+    back_knee = (
+        hip_x - facing * (6.0 + leg_swing * 8.0),
+        hip_y + 8.0,
+    )
+    back_foot = (
+        back_knee[0] - facing * 5.0,
+        back_knee[1] + 8.0,
+    )
+    front_knee = (
+        hip_x + facing * (6.0 - leg_swing * 6.0),
+        hip_y + 7.0,
+    )
+    front_foot = (
+        front_knee[0] - facing * 3.0,
+        front_knee[1] + 9.0,
+    )
+
+    pygame.draw.lines(
+        screen,
+        body_dark,
+        False,
+        [
+            (int(round(hip_x)), int(round(hip_y))),
+            (int(round(back_knee[0])), int(round(back_knee[1]))),
+            (int(round(back_foot[0])), int(round(back_foot[1]))),
+        ],
+        4,
+    )
+    pygame.draw.lines(
+        screen,
+        body_dark,
+        False,
+        [
+            (int(round(hip_x)), int(round(hip_y))),
+            (int(round(front_knee[0])), int(round(front_knee[1]))),
+            (int(round(front_foot[0])), int(round(front_foot[1]))),
+        ],
+        4,
+    )
+
+    pygame.draw.line(
+        screen,
+        body_dark,
+        (int(round(shoulder_x)), int(round(shoulder_y))),
+        (int(round(head_x)), int(round(head_y + 2.0))),
+        4,
+    )
+    pygame.draw.line(
+        screen,
+        body_dark,
+        (int(round(hip_x)), int(round(hip_y))),
+        (int(round(shoulder_x)), int(round(shoulder_y))),
+        5,
+    )
+    _draw_eclipsor_horns(
+        screen,
+        head_x,
+        head_y,
+        float(facing),
+        horn_col,
+        wing_outline,
+    )
+    pygame.draw.circle(
+        screen,
+        body_dark,
+        (int(round(head_x)), int(round(head_y))),
+        6,
+    )
+
+    _draw_eclipsor_wing(
+        screen,
+        shoulder_x,
+        shoulder_y,
+        float(facing),
+        flap_wave,
+        wing_fill,
+        wing_outline,
+    )
+
+    hand_x = shoulder_x + facing * 14.0
+    hand_y = shoulder_y + 2.0
+    pygame.draw.line(
+        screen,
+        body_dark,
+        (int(round(shoulder_x)), int(round(shoulder_y))),
+        (int(round(hand_x)), int(round(hand_y))),
+        4,
+    )
+    _draw_eclipsor_bow(
+        screen,
+        hand_x,
+        hand_y,
+        float(facing),
+        bow_col,
+        string_col,
+    )
+
+    bar_w = 26
+    bar_h = 4
+    bx = sx - bar_w // 2
+    by = int(round(head_y - 16.0))
+    pygame.draw.rect(
+        screen, (20, 20, 24), (bx - 1, by - 1, bar_w + 2, bar_h + 2)
+    )
+    ratio = max(0.0, min(1.0, hp / max(1, max_hp)))
+    pygame.draw.rect(
+        screen, hp_col, (bx, by, int(round(bar_w * ratio)), bar_h)
+    )
+
+    hp_txt = str(max(0, hp))
+    hp_surf = font_small.render(hp_txt, True, hp_col)
+    hp_shadow = font_small.render(hp_txt, True, (16, 16, 20))
+    tx = sx - hp_surf.get_width() // 2
+    ty = by - hp_surf.get_height() - 2
+    screen.blit(hp_shadow, (tx + 1, ty + 1))
+    screen.blit(hp_surf, (tx, ty))
+
+
 def draw_fighter_visual(
     screen: pygame.Surface,
     cam_x: float,
@@ -487,6 +788,23 @@ def draw_fighter_visual(
             cooldown=cooldown,
             flash=flash,
         )
+    elif kind == "eclipsor":
+        draw_eclipsor_visual(
+            screen,
+            font_small,
+            sx=sx,
+            sy=sy,
+            facing=facing,
+            team=team,
+            team_color=team_color,
+            hp=hp,
+            max_hp=max_hp,
+            walk_phase=walk_phase,
+            atk_timer=atk_timer,
+            cooldown=cooldown,
+            flash=flash,
+        )
+        return
     else:
         stride = math.sin(walk_phase) * 7.0
         swing = 1.0 if atk_timer > max(0.0, cooldown - 0.16) else 0.0

@@ -15,6 +15,8 @@ from sound_effects import (
 if TYPE_CHECKING:
     from fighter import Fighter
 
+ECLIPSO_FLIGHT_ALTITUDE_PX: float = 120.0
+
 
 class ChargeTrail:
     def __init__(
@@ -485,13 +487,17 @@ class ArrowProjectile:
         for enemy in enemies:
             if not enemy.alive:
                 continue
+            is_flying = getattr(enemy, "is_flying", False) or getattr(
+                enemy, "kind", ""
+            ) == "eclipsor"
+            flight_lift = ECLIPSO_FLIGHT_ALTITUDE_PX if is_flying else 0.0
             hit_x = (
                 abs(enemy.x - self.x) <= 15.0
                 or abs(enemy.x - mid_x) <= 15.0
                 or (min(prev_x, self.x) - 10.0 <= enemy.x <= max(prev_x, self.x) + 10.0)
             )
-            top_y = enemy.ground_y - 48.0
-            bot_y = enemy.ground_y + 5.0
+            top_y = enemy.ground_y - flight_lift - 48.0
+            bot_y = enemy.ground_y - flight_lift + 5.0
             hit_y = (top_y <= self.y <= bot_y) or (top_y <= mid_y <= bot_y)
 
             if hit_x and hit_y:
@@ -508,7 +514,7 @@ class ArrowProjectile:
                     popups.append(
                         DamagePopup(
                             enemy.x + rng.uniform(-5.0, 5.0),
-                            float(enemy.ground_y - 46.0),
+                            float(enemy.ground_y - flight_lift - 46.0),
                             "BLOQUEO!",
                             (165, 210, 255),
                             vx=rng.uniform(-24.0, 24.0),
@@ -522,7 +528,7 @@ class ArrowProjectile:
                     popups.append(
                         DamagePopup(
                             enemy.x + rng.uniform(-5.0, 5.0),
-                            float(enemy.ground_y - 46.0),
+                            float(enemy.ground_y - flight_lift - 46.0),
                             "ESQUIVE!",
                             (140, 235, 255),
                             vx=rng.uniform(-24.0, 24.0),
@@ -538,7 +544,7 @@ class ArrowProjectile:
                 popups.append(
                     DamagePopup(
                         enemy.x + rng.uniform(-6.0, 6.0),
-                        float(enemy.ground_y - 44.0),
+                        float(enemy.ground_y - flight_lift - 44.0),
                         f"-{dmg_taken}",
                         enemy.team_color,
                         vx=rng.uniform(-36.0, 36.0),
@@ -626,9 +632,14 @@ class ShurikenProjectile:
         for enemy in enemies:
             if not enemy.alive:
                 continue
-            if abs(enemy.x - self.x) <= 15.0 and (enemy.ground_y - 46) <= self.y <= (
-                enemy.ground_y + 4
-            ):
+            is_flying = getattr(enemy, "is_flying", False) or getattr(
+                enemy, "kind", ""
+            ) == "eclipsor"
+            flight_lift = ECLIPSO_FLIGHT_ALTITUDE_PX if is_flying else 0.0
+            top_y = enemy.ground_y - flight_lift - 48.0
+            bot_y = enemy.ground_y - flight_lift + 6.0
+
+            if abs(enemy.x - self.x) <= 16.0 and top_y <= self.y <= bot_y:
                 if hasattr(enemy, "try_global_block") and enemy.try_global_block(
                     "ninja", rng
                 ):
@@ -638,7 +649,7 @@ class ShurikenProjectile:
                     popups.append(
                         DamagePopup(
                             enemy.x + rng.uniform(-5.0, 5.0),
-                            float(enemy.ground_y - 46.0),
+                            float(enemy.ground_y - flight_lift - 46.0),
                             "BLOQUEO!",
                             (165, 210, 255),
                             vx=rng.uniform(-24.0, 24.0),
@@ -652,7 +663,7 @@ class ShurikenProjectile:
                     popups.append(
                         DamagePopup(
                             enemy.x + rng.uniform(-5.0, 5.0),
-                            float(enemy.ground_y - 46.0),
+                            float(enemy.ground_y - flight_lift - 46.0),
                             "ESQUIVE!",
                             (140, 235, 255),
                             vx=rng.uniform(-24.0, 24.0),
@@ -669,7 +680,7 @@ class ShurikenProjectile:
                 popups.append(
                     DamagePopup(
                         enemy.x + rng.uniform(-6.0, 6.0),
-                        float(enemy.ground_y - 44.0),
+                        float(enemy.ground_y - flight_lift - 44.0),
                         f"-{dmg_taken}",
                         popup_col,
                         vx=rng.uniform(-36.0, 36.0),

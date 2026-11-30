@@ -56,7 +56,40 @@ STUN_IMMUNITY_DURATION: float = 3.0
 JUGGER_CHARGE_MAX_DURATION: float = 1.25
 JUGGER_CHARGE_ROLL_COOLDOWN: float = 15.0
 JUGGER_CHARGE_TRAIL_INTERVAL: float = 0.035
+ECLIPSO_FLIGHT_ALTITUDE_PX: float = 120.0
+ECLIPSO_SHURIKEN_DAMAGE_MULT: float = 0.50
 MIN_ENEMY_GAP_PX: float = 8.0
+ARROW_PROJECTILE_SPEED: float = 560.0
+SHURIKEN_PROJECTILE_SPEED: float = 460.0
+
+
+def predict_aim_point(
+    origin_x: float,
+    origin_y: float,
+    target_x: float,
+    target_y: float,
+    target_vx: float,
+    target_vy: float,
+    projectile_speed: float,
+    lead_factor: float = 0.75,
+    max_lead_time: float = 0.75,
+) -> tuple[float, float]:
+    if projectile_speed <= 1.0:
+        return target_x, target_y
+
+    dist = math.hypot(target_x - origin_x, target_y - origin_y)
+    t = min(max_lead_time, dist / projectile_speed)
+
+    pred_x = target_x + target_vx * t
+    pred_y = target_y + target_vy * t
+    t = min(
+        max_lead_time,
+        math.hypot(pred_x - origin_x, pred_y - origin_y) / projectile_speed,
+    )
+
+    aim_x = target_x + target_vx * t * lead_factor
+    aim_y = target_y + target_vy * t * lead_factor
+    return aim_x, aim_y
 
 
 def _draw_four_point_star(
@@ -117,8 +150,19 @@ class Fighter:
         self.kind = kind
         self.team = team
         self.x = x
+        self.vx = 0.0
+        self.vy = 0.0
         self.ground_y = ground_y
         self.idx = idx
+        self.weight = str(cfg.get("weight", "ligero"))
+        self.movement = str(cfg.get("movement", "terrestre"))
+        self.role = str(
+            cfg.get(
+                "role",
+                "distancia" if kind in ("archidon", "eclipsor") else "cuerpo_a_cuerpo",
+            )
+        )
+        self.pop = int(cfg.get("pop", 1))
         self.max_hp = int(cfg["hp"])
         self.hp = self.max_hp
         self.atk = int(cfg["atk"])
@@ -199,6 +243,14 @@ class Fighter:
         return self.hp > 0
 
     @property
+    def is_flying(self) -> bool:
+        return self.kind == "eclipsor" or self.movement == "volador"
+
+    @property
+    def can_target_flying(self) -> bool:
+        return self.kind in ("archidon", "eclipsor") or self.role == "distancia"
+
+    @property
     def is_stunned(self) -> bool:
         return self.stun_timer > 0.0
 
@@ -213,6 +265,25 @@ class Fighter:
             or self.is_stunned
             or self.is_stun_immune
         )
+
+    def _current_vertical_velocity(self) -> float:
+        if not self.alive or self.is_stunned or not self.is_flying:
+            return 0.0
+        time_sec = pygame.time.get_ticks() * 0.001
+        return math.cos(time_sec * 4.5 + self.walk_phase) * 4.5 * 4.5
+
+    def _filter_targetable_enemies(
+        self, enemies: list["Fighter"], *, allow_ranged_shuriken: bool = False
+    ) -> list["Fighter"]:
+        """El Ninja nunca golpea voladores cuerpo a cuerpo; con sus estrellas sí puede atacarlos."""
+        if self.kind == "ninja":
+            if allow_ranged_shuriken:
+                return [e for e in enemies if e.alive]
+            return [e for e in enemies if e.alive and not e.is_flying]
+
+        if self.can_target_flying:
+            return [e for e in enemies if e.alive]
+        return [e for e in enemies if e.alive and not e.is_flying]
 
     def try_apply_stun(
         self,
@@ -230,6 +301,8 @@ class Fighter:
         self.is_charging = False
         self.charge_timer = 0.0
         self.charge_trail_timer = 0.0
+        self.vx = 0.0
+        self.vy = 0.0
         return True
 
     def update_stun_cycle(self, dt: float) -> None:
@@ -398,7 +471,7 @@ class Fighter:
     ) -> bool:
         if self.try_global_block(attacker_kind, rng):
             return True
-        if attacker_kind != "archidon" or self.arrow_block_chance <= 0.0:
+        if attacker_kind not in ("archidon", "eclipsor") or self.arrow_block_chance <= 0.0:
             return False
         return rng.random() < self.arrow_block_chance
 
@@ -414,6 +487,7 @@ class Fighter:
             self.kind != "juggerknight"
             or not target.alive
             or target.is_stunned
+            or target.is_flying
         ):
             return
         base_kb = self.charge_knockback if is_charge else self.knockback
@@ -431,6 +505,8 @@ class Fighter:
         enemies: list["Fighter"],
     ) -> float:
         """Evita cruzar al otro lado de enemigos vivos al avanzar."""
+        if self.is_flying:
+            return next_x
         dx = next_x - self.x
         if abs(dx) <= 1e-6:
             return next_x
@@ -439,7 +515,7 @@ class Fighter:
         clamped_x = next_x
 
         for enemy in enemies:
-            if not enemy.alive:
+            if not enemy.alive or enemy.is_flying:
                 continue
             if moving_right:
                 if self.x <= enemy.x + MIN_ENEMY_GAP_PX:
@@ -465,8 +541,10 @@ class Fighter:
         world_w: int,
     ) -> None:
         """Separa suavemente si dos enemigos quedaron demasiado pegados o cruzados."""
+        if self.is_flying:
+            return
         for enemy in enemies:
-            if not enemy.alive:
+            if not enemy.alive or enemy.is_flying:
                 continue
             diff = self.x - enemy.x
             adiff = abs(diff)
@@ -484,7 +562,8 @@ class Fighter:
         rng: random.Random,
         heavy: bool = False,
     ) -> None:
-        hit_y = float(self.ground_y - rng.randint(16, 44))
+        alt_offset = ECLIPSO_FLIGHT_ALTITUDE_PX if self.is_flying else 0.0
+        hit_y = float(self.ground_y - alt_offset - rng.randint(16, 44))
 
         count = rng.randint(24, 38) if heavy else rng.randint(10, 16)
         for _ in range(count):
@@ -537,7 +616,8 @@ class Fighter:
         wood_col = (142, 88, 42)
         hat_col = (52, 126, 68)
         hat_band_col = (36, 92, 48)
-        sy = float(self.ground_y)
+        alt_offset = ECLIPSO_FLIGHT_ALTITUDE_PX if self.is_flying else 0.0
+        sy = float(self.ground_y) - alt_offset
 
         pieces.append(
             LimbPiece(
@@ -585,7 +665,55 @@ class Fighter:
                 )
             )
 
-        if self.kind == "sword":
+        if self.kind == "eclipsor":
+            wing_dark = (56, 60, 72)
+            wing_edge = (34, 36, 44)
+            for _ in range(2):
+                pieces.append(
+                    LimbPiece(
+                        "wing",
+                        self.x + rng.uniform(-5.0, 5.0),
+                        sy - 30.0,
+                        rng.uniform(-145.0, 145.0),
+                        rng.uniform(-210.0, -85.0),
+                        rng.uniform(-0.8, 0.8),
+                        rng.uniform(-9.0, 9.0),
+                        24.0,
+                        10,
+                        wing_dark,
+                        trim_color=wing_edge,
+                    )
+                )
+            pieces.append(
+                LimbPiece(
+                    "quiver",
+                    self.x + rng.uniform(-6.0, 6.0),
+                    sy - 28.0,
+                    rng.uniform(-130.0, 130.0),
+                    rng.uniform(-205.0, -90.0),
+                    rng.uniform(-0.5, 0.5),
+                    rng.uniform(-9.0, 9.0),
+                    8.0,
+                    7,
+                    wood_col,
+                    trim_color=steel_col,
+                )
+            )
+            pieces.append(
+                LimbPiece(
+                    "limb",
+                    self.x + rng.uniform(-5.0, 5.0),
+                    sy - 28.0,
+                    rng.uniform(-140.0, 140.0),
+                    rng.uniform(-210.0, -90.0),
+                    rng.uniform(-1.0, 1.0),
+                    rng.uniform(-11.0, 11.0),
+                    18.0,
+                    3,
+                    wood_col,
+                )
+            )
+        elif self.kind == "sword":
             pieces.append(
                 LimbPiece(
                     "helmet",
@@ -882,12 +1010,17 @@ class Fighter:
         enemies: list["Fighter"],
         target: "Fighter",
     ) -> float:
-        if self.kind == "archidon":
+        if self.kind in ("archidon", "eclipsor") or self.is_flying:
             return 0.0
         min_sep = 7.0
         push = 0.0
         for other in allies + enemies:
-            if other is self or not other.alive or other.kind == "archidon":
+            if (
+                other is self
+                or not other.alive
+                or other.kind in ("archidon", "eclipsor")
+                or other.is_flying
+            ):
                 continue
             dx = self.x - other.x
             adx = abs(dx)
@@ -962,6 +1095,9 @@ class Fighter:
         trails: list[ChargeTrail] | None = None,
         dust: list[ImpactDust] | None = None,
     ) -> None:
+        self.vx = 0.0
+        self.vy = self._current_vertical_velocity()
+
         if not self.alive:
             if not self.death_splattered:
                 self.death_splattered = True
@@ -975,9 +1111,14 @@ class Fighter:
         self.hit_flash = max(0.0, self.hit_flash - dt)
         self.leap_timer = max(0.0, self.leap_timer - dt)
 
+        if self.is_flying:
+            self.walk_phase += dt * (self.speed * 0.14)
+
         if self.is_stunned:
             self.is_charging = False
             self.charge_trail_timer = 0.0
+            self.vx = 0.0
+            self.vy = 0.0
             self._update_pile_offset(dt, allies, enemies, 0.0)
             return
 
@@ -987,7 +1128,17 @@ class Fighter:
             self.charge_trail_timer = 0.0
             return
 
-        target = min(live_enemies, key=lambda e: abs(e.x - self.x))
+        allow_shuriken = self.kind == "ninja" and shurikens is not None
+        targetable_enemies = self._filter_targetable_enemies(
+            live_enemies, allow_ranged_shuriken=allow_shuriken
+        )
+        if not targetable_enemies:
+            self.is_charging = False
+            self.charge_trail_timer = 0.0
+            self._update_pile_offset(dt, allies, enemies, 0.0)
+            return
+
+        target = min(targetable_enemies, key=lambda e: abs(e.x - self.x))
         dist = abs(target.x - self.x)
         direction = 1.0 if target.x >= self.x else -1.0
         self._update_jugger_charge_state(dt, dist, rng)
@@ -1006,10 +1157,25 @@ class Fighter:
         crowd_push = self._compute_crowd_push(allies, enemies, target)
         self._update_pile_offset(dt, allies, enemies, dist)
 
+        must_use_shuriken = self.kind == "ninja" and target.is_flying
         can_throw_shuriken = (
             self.kind == "ninja"
             and shurikens is not None
-            and self.attack_range < dist <= self.ranged_range
+            and (
+                (self.attack_range < dist <= self.ranged_range)
+                or (must_use_shuriken and dist <= self.ranged_range)
+            )
+        )
+        target_y = (
+            float(target.ground_y - ECLIPSO_FLIGHT_ALTITUDE_PX - 24.0)
+            if target.is_flying
+            else float(target.ground_y - 24.0)
+        )
+        origin_x = self.x + direction * 11.0
+        origin_y = (
+            float(self.ground_y - ECLIPSO_FLIGHT_ALTITUDE_PX - 28.0)
+            if self.is_flying
+            else float(self.ground_y - 29.0)
         )
 
         if can_throw_shuriken:
@@ -1020,30 +1186,50 @@ class Fighter:
             next_x = max(60.0, min(float(world_w - 60), self.x + move_vx * dt))
             next_x = self._clamp_behind_allied_lanzatonios(next_x, allies)
             self.x = self._prevent_enemy_pass_through(next_x, live_enemies)
+            if dt > 0.0:
+                self.vx = (self.x - prev_x) / dt
             if abs(self.x - prev_x) > 0.05:
                 self.walk_phase += dt * (effective_speed * 0.14)
 
             if self.atk_timer <= 0.0:
                 self.atk_timer = self.cooldown
+                eclipsor_shuriken_mult = (
+                    ECLIPSO_SHURIKEN_DAMAGE_MULT
+                    if target.kind == "eclipsor"
+                    else 1.0
+                )
                 shuriken_dmg = self.compute_damage_against(
-                    target, rng, damage_mult=self.shuriken_damage_mult
+                    target,
+                    rng,
+                    damage_mult=self.shuriken_damage_mult * eclipsor_shuriken_mult,
                 )
                 if self.last_attack_was_crit:
                     play_crit_hit_sound()
                 play_shuriken_throw_sound()
+                aim_x, aim_y = predict_aim_point(
+                    origin_x,
+                    origin_y,
+                    target.x,
+                    target_y,
+                    target.vx,
+                    target.vy,
+                    SHURIKEN_PROJECTILE_SPEED,
+                    lead_factor=0.75,
+                    max_lead_time=0.60,
+                )
                 shurikens.append(
                     ShurikenProjectile(
-                        self.x + direction * 11.0,
-                        float(self.ground_y - 29.0),
-                        target.x,
-                        float(self.ground_y - 24.0),
+                        origin_x,
+                        origin_y,
+                        aim_x,
+                        aim_y,
                         shuriken_dmg,
                         self.team,
                         is_crit=self.last_attack_was_crit,
                         intended_target=target,
                     )
                 )
-        elif dist > self.attack_range:
+        elif must_use_shuriken or dist > self.attack_range:
             move_vx = direction * effective_speed + crowd_push * (
                 effective_speed * 0.25
             )
@@ -1052,10 +1238,13 @@ class Fighter:
             next_x = max(60.0, min(float(world_w - 60), next_x))
             next_x = self._clamp_behind_allied_lanzatonios(next_x, allies)
             self.x = self._prevent_enemy_pass_through(next_x, live_enemies)
+            if dt > 0.0:
+                self.vx = (self.x - prev_x) / dt
             if abs(self.x - prev_x) > 0.05:
                 self.walk_phase += dt * (effective_speed * 0.14)
         else:
-            if self.kind != "archidon" and abs(crowd_push) > 0.05:
+            if not self.is_flying and self.kind != "archidon" and abs(crowd_push) > 0.05:
+                prev_x = self.x
                 adjusted_x = self.x + crowd_push * (effective_speed * 0.20) * dt
                 adjusted_x = max(60.0, min(float(world_w - 60), adjusted_x))
                 adjusted_x = self._clamp_behind_allied_lanzatonios(
@@ -1066,6 +1255,8 @@ class Fighter:
                 )
                 if abs(target.x - adjusted_x) <= self.attack_range:
                     self.x = adjusted_x
+                    if dt > 0.0:
+                        self.vx = (self.x - prev_x) / dt
 
             triggered_charge_hit = self.kind == "juggerknight" and self.is_charging
             if triggered_charge_hit or self.atk_timer <= 0.0:
@@ -1075,13 +1266,25 @@ class Fighter:
                     self.is_charging = False
                     self.charge_timer = 0.0
                     self.charge_trail_timer = 0.0
-                if self.kind == "archidon":
+                if self.kind in ("archidon", "eclipsor"):
+                    bow_origin_x = self.x + direction * 12.0
+                    aim_x, aim_y = predict_aim_point(
+                        bow_origin_x,
+                        origin_y,
+                        target.x,
+                        target_y,
+                        target.vx,
+                        target.vy,
+                        ARROW_PROJECTILE_SPEED,
+                        lead_factor=0.78,
+                        max_lead_time=0.80,
+                    )
                     arrows.append(
                         ArrowProjectile(
-                            self.x + direction * 12.0,
-                            float(self.ground_y - 31.0),
-                            target.x,
-                            float(self.ground_y - 24.0),
+                            bow_origin_x,
+                            origin_y,
+                            aim_x,
+                            aim_y,
                             dmg,
                             self.team,
                             target,
@@ -1147,10 +1350,13 @@ class Fighter:
                                 duration=self.charge_stun_duration,
                                 immunity_duration=target.stun_immunity_duration,
                             )
+                        target_alt_offset = (
+                            ECLIPSO_FLIGHT_ALTITUDE_PX if target.is_flying else 0.0
+                        )
                         popups.append(
                             DamagePopup(
                                 target.x + rng.uniform(-6.0, 6.0),
-                                float(target.ground_y - 44.0),
+                                float(target.ground_y - target_alt_offset - 44.0),
                                 popup_txt,
                                 popup_col,
                                 vx=rng.uniform(-42.0, 42.0),
@@ -1162,7 +1368,7 @@ class Fighter:
                             popups.append(
                                 DamagePopup(
                                     target.x + rng.uniform(-5.0, 5.0),
-                                    float(target.ground_y - 58.0),
+                                    float(target.ground_y - target_alt_offset - 58.0),
                                     "ATURDIDO!",
                                     STUN_POPUP_COLOR,
                                     vx=rng.uniform(-18.0, 18.0),
@@ -1177,8 +1383,11 @@ class Fighter:
                             target.death_splattered = True
                             target.spawn_dismantle_pieces(pieces, rng)
 
-        if self.kind != "archidon":
+        if not self.is_flying and self.kind != "archidon":
+            pre_sep_x = self.x
             self._separate_overlapping_enemies(dt, live_enemies, world_w)
+            if dt > 0.0 and abs(self.x - pre_sep_x) > 1e-6:
+                self.vx = (self.x - pre_sep_x) / dt
 
     def draw(
         self,
@@ -1212,9 +1421,10 @@ class Fighter:
             hit_flash=self.hit_flash,
         )
         if self.is_stunned:
+            flight_lift = ECLIPSO_FLIGHT_ALTITUDE_PX if self.is_flying else 0.0
             _draw_stun_stars_overlay(
                 screen,
                 screen_x=self.x - cam_x,
-                head_y=float(effective_ground_y - 44),
+                head_y=float(effective_ground_y - flight_lift - 44),
                 stun_timer=self.stun_timer,
             )

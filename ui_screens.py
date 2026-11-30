@@ -32,6 +32,7 @@ UNIT_ORDER: tuple[str, ...] = (
     "archidon",
     "lanzatonio",
     "ninja",
+    "eclipsor",
     "juggerknight",
 )
 
@@ -366,7 +367,7 @@ def run_match_editor(
         top_y = max(36, int(h * 0.05))
         bottom_margin = max(28, int(h * 0.038))
         panel_w = max(360, w - margin_x * 2)
-        panel_h = max(380, h - top_y - bottom_margin)
+        panel_h = max(410, h - top_y - bottom_margin)
         panel = pygame.Rect(margin_x, top_y, panel_w, panel_h)
 
         top_bar_y = panel.y + 14
@@ -384,16 +385,16 @@ def run_match_editor(
         col_gap = 18
         col_w = (panel.w - 32 - col_gap) // 2
         col_top = top_bar_y + 42
-        min_rows_h = len(UNIT_ORDER) * 28 + 38
+        min_rows_h = len(UNIT_ORDER) * 25 + 38
         avail_for_cards = max(min_rows_h, footer_y - col_top - 96)
-        col_h = max(min_rows_h, min(255, int(panel.h * 0.37), avail_for_cards))
+        col_h = max(min_rows_h, min(295, int(panel.h * 0.42), avail_for_cards))
 
         card_a = pygame.Rect(panel.x + 16, col_top, col_w, col_h)
         card_b = pygame.Rect(card_a.right + col_gap, col_top, col_w, col_h)
 
-        row_area_h = max(len(UNIT_ORDER) * 24, col_h - 40)
+        row_area_h = max(len(UNIT_ORDER) * 23, col_h - 38)
         row_step = row_area_h / len(UNIT_ORDER)
-        btn_row_h = 20 if row_step < 25 else 22
+        btn_row_h = 19 if row_step < 24 else 21
 
         a_minus10_btns: dict[str, pygame.Rect] = {}
         a_minus_btns: dict[str, pygame.Rect] = {}
@@ -406,7 +407,7 @@ def run_match_editor(
         b_plus10_btns: dict[str, pygame.Rect] = {}
 
         for idx, kind in enumerate(UNIT_ORDER):
-            ry = int(round(card_a.y + 32 + idx * row_step))
+            ry = int(round(card_a.y + 30 + idx * row_step))
             a_plus10_btns[kind] = pygame.Rect(card_a.right - 44, ry, 34, btn_row_h)
             a_plus_btns[kind] = pygame.Rect(card_a.right - 74, ry, 26, btn_row_h)
             a_minus_btns[kind] = pygame.Rect(card_a.right - 104, ry, 26, btn_row_h)
@@ -657,7 +658,7 @@ def run_match_editor(
         screen.blit(hdr_b, (card_b.x + 14, card_b.y + 8))
 
         for idx, kind in enumerate(UNIT_ORDER):
-            ry = int(round(card_a.y + 32 + idx * row_step))
+            ry = int(round(card_a.y + 30 + idx * row_step))
             cost = _unit_pop_cost(kind)
             unit_cfg = UNIT_STATS.get(kind, {})
             label = str(unit_cfg.get("label", kind.title()))
@@ -669,7 +670,7 @@ def run_match_editor(
                 (font_item, font_small),
                 (238, 240, 246),
             )
-            screen.blit(txt_a, (card_a.x + 14, ry + 2))
+            screen.blit(txt_a, (card_a.x + 14, ry + 1))
 
             txt_b = _fit_text(
                 f"{label} ({cost}): {counts_b[kind]}",
@@ -677,7 +678,7 @@ def run_match_editor(
                 (font_item, font_small),
                 (238, 240, 246),
             )
-            screen.blit(txt_b, (card_b.x + 14, ry + 2))
+            screen.blit(txt_b, (card_b.x + 14, ry + 1))
 
         p_lbl = font_small.render("Peleas:", True, (214, 218, 230))
         screen.blit(p_lbl, (panel.x + 16, presets_label_y))
@@ -1267,5 +1268,3 @@ def draw_end_overlay(
         hint_surf, (box.centerx - hint_surf.get_width() // 2, box.bottom - 28)
     )
     return btn_map
-
-
