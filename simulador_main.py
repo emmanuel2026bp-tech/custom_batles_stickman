@@ -46,6 +46,8 @@ from ui_screens import (
 if TYPE_CHECKING:
     from pygame.font import Font
 
+INITIAL_ENEMY_SPACING_MULT: float = 1.20
+
 # 0 = vanguardia pesada (más cerca del centro: juggerknight / lanzatonio)
 # 1 = segunda línea / medio (sword)
 # 2 = retaguardia a distancia / aire (archidon / eclipsor)
@@ -146,16 +148,18 @@ def _build_team_fighters(
     min_x = edge_margin
     max_x = max(edge_margin + 40.0, float(world_w) - edge_margin)
 
+    center_x = world_w * 0.5
+    base_front_offset = world_w * 0.07 * INITIAL_ENEMY_SPACING_MULT
     n_units = len(ordered)
     if team == "A":
-        front_x = min(world_w * 0.43, max_x - 20.0)
+        front_x = min(center_x - base_front_offset, max_x - 20.0)
         avail_span = max(40.0, front_x - min_x)
     else:
-        front_x = max(world_w * 0.57, min_x + 20.0)
+        front_x = max(center_x + base_front_offset, min_x + 20.0)
         avail_span = max(40.0, max_x - front_x)
 
-    ideal_step = 16.0
-    ideal_gap = 24.0
+    ideal_step = 16.0 * INITIAL_ENEMY_SPACING_MULT
+    ideal_gap = 24.0 * INITIAL_ENEMY_SPACING_MULT
     max_rank = max((_resolve_formation_rank(k) for _, k in ordered), default=0)
     needed_span = max(
         1.0, (n_units - 1) * ideal_step + max(0, max_rank) * ideal_gap

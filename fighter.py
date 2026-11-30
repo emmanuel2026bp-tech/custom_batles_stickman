@@ -42,6 +42,11 @@ STUN_STAR_COLOR: tuple[int, int, int] = (255, 226, 68)
 STUN_STAR_OUTLINE: tuple[int, int, int] = (140, 88, 12)
 BLOCK_POPUP_COLOR: tuple[int, int, int] = (165, 210, 255)
 DODGE_POPUP_COLOR: tuple[int, int, int] = (140, 235, 255)
+AMMO_DOT_COLOR: tuple[int, int, int] = (120, 225, 255)
+AMMO_DOT_OUTLINE: tuple[int, int, int] = (16, 22, 34)
+RELOAD_BAR_BG: tuple[int, int, int] = (18, 20, 26)
+RELOAD_BAR_FILL: tuple[int, int, int] = (92, 205, 255)
+RELOAD_BAR_BORDER: tuple[int, int, int] = (210, 226, 242)
 JUGGER_GLOBAL_BLOCK_CHANCE: float = 0.25
 JUGGER_KNOCKBACK_PX: float = 14.0
 JUGGER_CHARGE_KNOCKBACK_PX: float = 42.0
@@ -61,6 +66,8 @@ ECLIPSO_SHURIKEN_DAMAGE_MULT: float = 0.50
 MIN_ENEMY_GAP_PX: float = 8.0
 ARROW_PROJECTILE_SPEED: float = 560.0
 SHURIKEN_PROJECTILE_SPEED: float = 460.0
+NINJA_MAX_SHURIKENS: int = 3
+NINJA_SHURIKEN_RELOAD_SECONDS: float = 3.0
 
 
 def predict_aim_point(
@@ -142,6 +149,56 @@ def _draw_stun_stars_overlay(
         )
 
 
+def _draw_ninja_ammo_overlay(
+    screen: pygame.Surface,
+    screen_x: int,
+    top_ref_y: int,
+    shurikens_remaining: int,
+    max_shurikens: int,
+    reload_timer: float,
+    reload_duration: float,
+) -> None:
+    if max_shurikens <= 0:
+        return
+
+    if shurikens_remaining > 0:
+        spacing = 7
+        total_w = (max_shurikens - 1) * spacing
+        start_x = screen_x - total_w // 2
+        dot_y = top_ref_y - 6
+        for idx in range(max_shurikens):
+            cx = start_x + idx * spacing
+            if idx < shurikens_remaining:
+                pygame.draw.circle(screen, AMMO_DOT_OUTLINE, (cx, dot_y), 3)
+                pygame.draw.circle(screen, AMMO_DOT_COLOR, (cx, dot_y), 2)
+        return
+
+    if reload_timer > 0.0 and reload_duration > 0.0:
+        progress = max(0.0, min(1.0, 1.0 - (reload_timer / reload_duration)))
+        bar_w = 24
+        bar_h = 3
+        bx = screen_x - bar_w // 2
+        by = top_ref_y - 7
+        pygame.draw.rect(
+            screen,
+            RELOAD_BAR_BG,
+            pygame.Rect(bx - 1, by - 1, bar_w + 2, bar_h + 2),
+        )
+        fill_w = int(round(bar_w * progress))
+        if fill_w > 0:
+            pygame.draw.rect(
+                screen,
+                RELOAD_BAR_FILL,
+                pygame.Rect(bx, by, fill_w, bar_h),
+            )
+        pygame.draw.rect(
+            screen,
+            RELOAD_BAR_BORDER,
+            pygame.Rect(bx - 1, by - 1, bar_w + 2, bar_h + 2),
+            width=1,
+        )
+
+
 class Fighter:
     def __init__(
         self, kind: str, team: str, x: float, ground_y: int, idx: int
@@ -169,6 +226,10 @@ class Fighter:
         self.attack_range = float(cfg["range"])
         self.ranged_range = float(cfg.get("ranged_range", 0.0))
         self.shuriken_damage_mult = float(cfg.get("shuriken_damage_mult", 0.50))
+        self.max_shurikens = NINJA_MAX_SHURIKENS if kind == "ninja" else 0
+        self.shurikens_remaining = self.max_shurikens
+        self.shuriken_reload_duration = NINJA_SHURIKEN_RELOAD_SECONDS
+        self.shuriken_reload_timer = 0.0
         self.speed = float(cfg["speed"])
         self.cooldown = float(cfg["cooldown"])
         self.arrow_block_chance = float(cfg.get("arrow_block_chance", 0.0))
@@ -266,6 +327,19 @@ class Fighter:
             or self.is_stun_immune
         )
 
+    def _update_ninja_shuriken_ammo(self, dt: float) -> None:
+        if self.kind != "ninja" or dt <= 0.0:
+            return
+        if self.shurikens_remaining > 0:
+            self.shuriken_reload_timer = 0.0
+            return
+        if self.shuriken_reload_timer <= 0.0:
+            self.shuriken_reload_timer = self.shuriken_reload_duration
+            return
+        self.shuriken_reload_timer = max(0.0, self.shuriken_reload_timer - dt)
+        if self.shuriken_reload_timer == 0.0:
+            self.shurikens_remaining = self.max_shurikens
+
     def _current_vertical_velocity(self) -> float:
         if not self.alive or self.is_stunned or not self.is_flying:
             return 0.0
@@ -277,7 +351,7 @@ class Fighter:
     ) -> list["Fighter"]:
         """El Ninja nunca golpea voladores cuerpo a cuerpo; con sus estrellas sí puede atacarlos."""
         if self.kind == "ninja":
-            if allow_ranged_shuriken:
+            if allow_ranged_shuriken and self.shurikens_remaining > 0:
                 return [e for e in enemies if e.alive]
             return [e for e in enemies if e.alive and not e.is_flying]
 
@@ -1122,13 +1196,19 @@ class Fighter:
             self._update_pile_offset(dt, allies, enemies, 0.0)
             return
 
+        self._update_ninja_shuriken_ammo(dt)
+
         live_enemies = [e for e in enemies if e.alive]
         if not live_enemies:
             self.is_charging = False
             self.charge_trail_timer = 0.0
             return
 
-        allow_shuriken = self.kind == "ninja" and shurikens is not None
+        allow_shuriken = (
+            self.kind == "ninja"
+            and shurikens is not None
+            and self.shurikens_remaining > 0
+        )
         targetable_enemies = self._filter_targetable_enemies(
             live_enemies, allow_ranged_shuriken=allow_shuriken
         )
@@ -1157,10 +1237,15 @@ class Fighter:
         crowd_push = self._compute_crowd_push(allies, enemies, target)
         self._update_pile_offset(dt, allies, enemies, dist)
 
-        must_use_shuriken = self.kind == "ninja" and target.is_flying
+        must_use_shuriken = (
+            self.kind == "ninja"
+            and target.is_flying
+            and self.shurikens_remaining > 0
+        )
         can_throw_shuriken = (
             self.kind == "ninja"
             and shurikens is not None
+            and self.shurikens_remaining > 0
             and (
                 (self.attack_range < dist <= self.ranged_range)
                 or (must_use_shuriken and dist <= self.ranged_range)
@@ -1191,8 +1276,12 @@ class Fighter:
             if abs(self.x - prev_x) > 0.05:
                 self.walk_phase += dt * (effective_speed * 0.14)
 
-            if self.atk_timer <= 0.0:
+            if self.atk_timer <= 0.0 and self.shurikens_remaining > 0:
                 self.atk_timer = self.cooldown
+                self.shurikens_remaining -= 1
+                if self.shurikens_remaining <= 0:
+                    self.shurikens_remaining = 0
+                    self.shuriken_reload_timer = self.shuriken_reload_duration
                 eclipsor_shuriken_mult = (
                     ECLIPSO_SHURIKEN_DAMAGE_MULT
                     if target.kind == "eclipsor"
@@ -1420,8 +1509,18 @@ class Fighter:
             cooldown=self.cooldown,
             hit_flash=self.hit_flash,
         )
+        flight_lift = ECLIPSO_FLIGHT_ALTITUDE_PX if self.is_flying else 0.0
+        if self.kind == "ninja":
+            _draw_ninja_ammo_overlay(
+                screen,
+                screen_x=int(round(self.x - cam_x)),
+                top_ref_y=int(round(effective_ground_y - flight_lift - 76)),
+                shurikens_remaining=self.shurikens_remaining,
+                max_shurikens=self.max_shurikens,
+                reload_timer=self.shuriken_reload_timer,
+                reload_duration=self.shuriken_reload_duration,
+            )
         if self.is_stunned:
-            flight_lift = ECLIPSO_FLIGHT_ALTITUDE_PX if self.is_flying else 0.0
             _draw_stun_stars_overlay(
                 screen,
                 screen_x=self.x - cam_x,

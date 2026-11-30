@@ -251,7 +251,6 @@ def draw_juggerknight_visual(
     bob = abs(math.cos(walk_phase)) * 1.5
     swing = 1.0 if atk_timer > max(0.0, cooldown - 0.16) else 0.0
 
-    # Cuerpo un poco más grande y robusto
     hip = (sx, int(round(sy - 16 - bob * 0.4)))
     shoulder = (sx, int(round(sy - 34 - bob * 0.7)))
     head_center = (sx + facing * 1, int(round(sy - 45 - bob)))
@@ -263,7 +262,6 @@ def draw_juggerknight_visual(
     pygame.draw.line(screen, armor_dark, hip, foot_b, 6)
     pygame.draw.line(screen, stick_col, hip, foot_b, 3)
 
-    # Torso y armadura oscura con placas y detalle del equipo
     pygame.draw.line(screen, armor_dark, hip, shoulder, 7)
     chest_rect = pygame.Rect(sx - 8, shoulder[1] - 1, 16, 17)
     pygame.draw.rect(screen, armor_dark, chest_rect, border_radius=3)
@@ -282,7 +280,6 @@ def draw_juggerknight_visual(
         5,
     )
 
-    # Hacha negra sostenida como un Sword (guardia en -0.5 rad, tajo en -1.15 rad)
     axe_ang = -1.15 if swing > 0.0 else -0.5
     hand_x = shoulder[0] + int(round(math.cos(axe_ang) * 11 * facing))
     hand_y = shoulder[1] + int(round(math.sin(axe_ang) * 11))
@@ -321,7 +318,6 @@ def draw_juggerknight_visual(
         1,
     )
 
-    # Casco cubriendo toda la cabeza + visor tipo ninja
     hx, hy = head_center
     pygame.draw.circle(screen, armor_dark, (hx, hy), 7)
 
@@ -379,7 +375,6 @@ def draw_juggerknight_visual(
         1,
     )
 
-    # Escudo más arriba en medio/frente del cuerpo
     sh_cx = sx + facing * (6 + int(round(swing * 3)))
     sh_cy = sy - 24
 
@@ -1055,6 +1050,6 @@ def draw_fighter_visual(
     hp_surf = font_small.render(hp_txt, True, body_col)
     hp_shadow = font_small.render(hp_txt, True, (16, 16, 20))
     tx = sx - hp_surf.get_width() // 2
-    ty = sy - 80
+    ty = sy - 96 if kind == "ninja" else sy - 80
     screen.blit(hp_shadow, (tx + 1, ty + 1))
     screen.blit(hp_surf, (tx, ty))
