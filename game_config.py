@@ -213,7 +213,7 @@ GLOBAL_FIGHT_PRESETS: tuple[
     (
         "juggerknight_vs_lanza",
         "Jugger vs Lanza",
-        {"sword": 0, "archidon": 0, "lanzatonio": 0, "ninja": 0, "juggerknight": 16},
+        {"sword": 0, "archidon": 0, "lanzatonio": 0, "ninja": 0, "juggerknight": 12},
         {"sword": 0, "archidon": 0, "lanzatonio": 20, "ninja": 0, "juggerknight": 0},
         60,
     ),
