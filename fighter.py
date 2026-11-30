@@ -4,6 +4,8 @@ import math
 import random
 from typing import TYPE_CHECKING
 
+import pygame
+
 from combat_effects import (
     ArrowProjectile,
     BloodPuddle,
@@ -30,11 +32,14 @@ from sound_effects import (
 from unit_visuals import draw_fighter_visual
 
 if TYPE_CHECKING:
-    import pygame
+    pass
 
 LEAP_POPUP_COLOR: tuple[int, int, int] = (255, 140, 24)
 CRIT_POPUP_COLOR: tuple[int, int, int] = (255, 132, 20)
 CHARGE_POPUP_COLOR: tuple[int, int, int] = (255, 185, 45)
+STUN_POPUP_COLOR: tuple[int, int, int] = (255, 232, 85)
+STUN_STAR_COLOR: tuple[int, int, int] = (255, 226, 68)
+STUN_STAR_OUTLINE: tuple[int, int, int] = (140, 88, 12)
 BLOCK_POPUP_COLOR: tuple[int, int, int] = (165, 210, 255)
 DODGE_POPUP_COLOR: tuple[int, int, int] = (140, 235, 255)
 JUGGER_GLOBAL_BLOCK_CHANCE: float = 0.25
@@ -46,10 +51,62 @@ JUGGER_CHARGE_TRIGGER_DIST_PX: float = 300.0
 JUGGER_CHARGE_CHANCE: float = 0.25
 JUGGER_CHARGE_SPEED_MULT: float = 2.0
 JUGGER_CHARGE_DAMAGE_MULT: float = 1.50
+JUGGER_CHARGE_STUN_DURATION: float = 2.0
+STUN_IMMUNITY_DURATION: float = 3.0
 JUGGER_CHARGE_MAX_DURATION: float = 1.25
 JUGGER_CHARGE_ROLL_COOLDOWN: float = 15.0
 JUGGER_CHARGE_TRAIL_INTERVAL: float = 0.035
 MIN_ENEMY_GAP_PX: float = 8.0
+
+
+def _draw_four_point_star(
+    surface: pygame.Surface,
+    cx: float,
+    cy: float,
+    outer_r: float,
+    inner_r: float,
+    rotation_rad: float,
+    fill_color: tuple[int, int, int],
+    outline_color: tuple[int, int, int],
+) -> None:
+    points: list[tuple[float, float]] = []
+    for i in range(8):
+        radius = outer_r if i % 2 == 0 else inner_r
+        angle = rotation_rad + i * (math.pi / 4.0)
+        points.append((cx + math.cos(angle) * radius, cy + math.sin(angle) * radius))
+    int_points = [(int(round(px)), int(round(py))) for px, py in points]
+    pygame.draw.polygon(surface, fill_color, int_points)
+    pygame.draw.polygon(surface, outline_color, int_points, 1)
+
+
+def _draw_stun_stars_overlay(
+    screen: pygame.Surface,
+    screen_x: float,
+    head_y: float,
+    stun_timer: float,
+) -> None:
+    if stun_timer <= 0.0:
+        return
+    orbit_time = pygame.time.get_ticks() * 0.0065
+    orbit_rx = 12.0
+    orbit_ry = 4.2
+    center_y = head_y - 12.0
+
+    for idx in range(2):
+        phase = orbit_time + idx * math.pi
+        star_x = screen_x + math.cos(phase) * orbit_rx
+        star_y = center_y + math.sin(phase) * orbit_ry
+        spin_angle = orbit_time * 2.2 + idx * 1.1
+        _draw_four_point_star(
+            screen,
+            star_x,
+            star_y,
+            outer_r=5.2,
+            inner_r=2.1,
+            rotation_rad=spin_angle,
+            fill_color=STUN_STAR_COLOR,
+            outline_color=STUN_STAR_OUTLINE,
+        )
 
 
 class Fighter:
@@ -102,6 +159,12 @@ class Fighter:
         self.charge_damage_mult = float(
             cfg.get("charge_damage_mult", JUGGER_CHARGE_DAMAGE_MULT)
         )
+        self.charge_stun_duration = float(
+            cfg.get("charge_stun_duration", JUGGER_CHARGE_STUN_DURATION)
+        )
+        self.stun_immunity_duration = float(
+            cfg.get("stun_immunity_duration", STUN_IMMUNITY_DURATION)
+        )
         self.ninja_dodge_chance = (
             self.arrow_block_chance if kind == "ninja" else 0.0
         )
@@ -123,6 +186,10 @@ class Fighter:
         self.charge_timer = 0.0
         self.charge_roll_cooldown = 0.0
         self.charge_trail_timer = 0.0
+        self.stun_timer = 0.0
+        self.stun_immunity_timer = 0.0
+        self._stun_cycle_active = False
+        self._pending_stun_immunity = 0.0
         self.last_attack_was_leap = False
         self.last_attack_was_crit = False
         self.last_attack_was_charge = False
@@ -130,6 +197,60 @@ class Fighter:
     @property
     def alive(self) -> bool:
         return self.hp > 0
+
+    @property
+    def is_stunned(self) -> bool:
+        return self.stun_timer > 0.0
+
+    @property
+    def is_stun_immune(self) -> bool:
+        return self.stun_immunity_timer > 0.0
+
+    @property
+    def in_stun_cycle(self) -> bool:
+        return (
+            self._stun_cycle_active
+            or self.is_stunned
+            or self.is_stun_immune
+        )
+
+    def try_apply_stun(
+        self,
+        duration: float = JUGGER_CHARGE_STUN_DURATION,
+        immunity_duration: float = STUN_IMMUNITY_DURATION,
+    ) -> bool:
+        """Inicia el ciclo de aturdimiento si no hay otro ciclo activo en curso."""
+        if not self.alive or self.in_stun_cycle or duration <= 0.0:
+            return False
+
+        self._stun_cycle_active = True
+        self.stun_timer = duration
+        self._pending_stun_immunity = max(0.0, immunity_duration)
+        self.stun_immunity_timer = 0.0
+        self.is_charging = False
+        self.charge_timer = 0.0
+        self.charge_trail_timer = 0.0
+        return True
+
+    def update_stun_cycle(self, dt: float) -> None:
+        """Avanza el aturdimiento (2s) y luego la inmunidad (3s) sin reinicios."""
+        if self.stun_timer > 0.0:
+            self.stun_timer = max(0.0, self.stun_timer - dt)
+            if self.stun_timer == 0.0:
+                if self._pending_stun_immunity > 0.0:
+                    self.stun_immunity_timer = self._pending_stun_immunity
+                    self._pending_stun_immunity = 0.0
+                else:
+                    self._stun_cycle_active = False
+            return
+
+        if self.stun_immunity_timer > 0.0:
+            self.stun_immunity_timer = max(0.0, self.stun_immunity_timer - dt)
+            if self.stun_immunity_timer == 0.0:
+                self._stun_cycle_active = False
+            return
+
+        self._stun_cycle_active = False
 
     def notify_death_sound(self) -> None:
         if not self.death_sound_played:
@@ -202,7 +323,7 @@ class Fighter:
     def _update_jugger_charge_state(
         self, dt: float, dist: float, rng: random.Random
     ) -> None:
-        if self.kind != "juggerknight":
+        if self.kind != "juggerknight" or self.is_stunned:
             self.is_charging = False
             self.charge_trail_timer = 0.0
             return
@@ -289,7 +410,11 @@ class Fighter:
         is_crit: bool = False,
         is_charge: bool = False,
     ) -> None:
-        if self.kind != "juggerknight" or not target.alive:
+        if (
+            self.kind != "juggerknight"
+            or not target.alive
+            or target.is_stunned
+        ):
             return
         base_kb = self.charge_knockback if is_charge else self.knockback
         kb = base_kb * (self.crit_knockback_mult if is_crit else 1.0)
@@ -845,9 +970,16 @@ class Fighter:
                 self.spawn_dismantle_pieces(pieces, rng)
             return
 
+        self.update_stun_cycle(dt)
         self.atk_timer = max(0.0, self.atk_timer - dt)
         self.hit_flash = max(0.0, self.hit_flash - dt)
         self.leap_timer = max(0.0, self.leap_timer - dt)
+
+        if self.is_stunned:
+            self.is_charging = False
+            self.charge_trail_timer = 0.0
+            self._update_pile_offset(dt, allies, enemies, 0.0)
+            return
 
         live_enemies = [e for e in enemies if e.alive]
         if not live_enemies:
@@ -1009,6 +1141,12 @@ class Fighter:
                             is_crit=is_crit,
                             is_charge=self.last_attack_was_charge,
                         )
+                        stun_applied = False
+                        if self.last_attack_was_charge and target.alive:
+                            stun_applied = target.try_apply_stun(
+                                duration=self.charge_stun_duration,
+                                immunity_duration=target.stun_immunity_duration,
+                            )
                         popups.append(
                             DamagePopup(
                                 target.x + rng.uniform(-6.0, 6.0),
@@ -1020,6 +1158,17 @@ class Fighter:
                                 is_crit=is_crit or self.last_attack_was_charge,
                             )
                         )
+                        if stun_applied:
+                            popups.append(
+                                DamagePopup(
+                                    target.x + rng.uniform(-5.0, 5.0),
+                                    float(target.ground_y - 58.0),
+                                    "ATURDIDO!",
+                                    STUN_POPUP_COLOR,
+                                    vx=rng.uniform(-18.0, 18.0),
+                                    vy=-rng.uniform(65.0, 90.0),
+                                )
+                            )
                         died = not target.alive
                         if died:
                             target.notify_death_sound()
@@ -1033,9 +1182,9 @@ class Fighter:
 
     def draw(
         self,
-        screen: "pygame.Surface",
+        screen: pygame.Surface,
         cam_x: float,
-        font_small: "pygame.font.Font",
+        font_small: pygame.font.Font,
     ) -> None:
         if not self.alive:
             return
@@ -1062,3 +1211,10 @@ class Fighter:
             cooldown=self.cooldown,
             hit_flash=self.hit_flash,
         )
+        if self.is_stunned:
+            _draw_stun_stars_overlay(
+                screen,
+                screen_x=self.x - cam_x,
+                head_y=float(effective_ground_y - 44),
+                stun_timer=self.stun_timer,
+            )
