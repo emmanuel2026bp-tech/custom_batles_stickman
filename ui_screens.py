@@ -893,6 +893,7 @@ def draw_battle_hud(
     bg: ArenaBackground | None = None,
     phase_label: str | None = None,
     match_mode: str = "preset",
+    fps: float | None = None,
 ) -> dict[str, pygame.Rect]:
     _ = (matchup_key, font_small, font_med, paused)
     sw = screen.get_width()
@@ -900,6 +901,7 @@ def draw_battle_hud(
     mins = int(elapsed_time) // 60
     secs = int(elapsed_time) % 60
     time_str = f"{mins:02d}:{secs:02d}"
+    fps_str = f"{fps:.0f}" if fps is not None and fps > 0 else "--"
 
     state_str = phase_label or ("PAUSA" if paused else "COMBATE")
     terrain_str = _resolve_terrain_name(bg, matchup_label)
@@ -908,7 +910,7 @@ def draw_battle_hud(
     alive_b = sum(1 for f in fighters_b if f.alive)
 
     hud_text = (
-        f"{time_str} | {state_str} | {terrain_str} | "
+        f"FPS: {fps_str} | {state_str} | {terrain_str} | "
         f"A(Amarillo):{alive_a} vs B(Rojo):{alive_b} | "
         "[P] Pausa [R] Reiniciar [T] Terreno [V] Silenciar [ESC] Editor"
     )
@@ -1003,7 +1005,7 @@ def draw_battle_hud(
         if mute_rect is not None
         else ((restart_rect.right + 12) if restart_rect is not None else 150)
     )
-    info_w = min(290, max(160, sw - left_controls_end - 12))
+    info_w = min(315, max(160, sw - left_controls_end - 12))
     info_x = sw - info_w - 10
     if info_x < left_controls_end:
         info_x = left_controls_end
@@ -1192,7 +1194,7 @@ def draw_end_overlay(
 ) -> dict[str, pygame.Rect]:
     sw, sh = screen.get_size()
     dim = pygame.Surface((sw, sh), pygame.SRCALPHA)
-    dim.fill((8, 10, 16, 168))
+    dim.fill((8, 10, 16, 110))
     screen.blit(dim, (0, 0))
 
     if winner_team == "A":
@@ -1208,7 +1210,15 @@ def draw_end_overlay(
     box_w = min(540, max(320, sw - 40))
     box_h = 236
     box = pygame.Rect(sw // 2 - box_w // 2, sh // 2 - box_h // 2, box_w, box_h)
-    pygame.draw.rect(screen, (22, 27, 37), box, border_radius=10)
+
+    panel_surf = pygame.Surface((box.w, box.h), pygame.SRCALPHA)
+    pygame.draw.rect(
+        panel_surf,
+        (22, 27, 37, 130),
+        panel_surf.get_rect(),
+        border_radius=10,
+    )
+    screen.blit(panel_surf, box.topleft)
     pygame.draw.rect(screen, banner_col, box, width=2, border_radius=10)
 
     title_surf = _fit_text(
@@ -1268,3 +1278,5 @@ def draw_end_overlay(
         hint_surf, (box.centerx - hint_surf.get_width() // 2, box.bottom - 28)
     )
     return btn_map
+
+

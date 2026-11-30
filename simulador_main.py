@@ -610,6 +610,7 @@ def _run_combat_loop(
 
     while True:
         raw_dt = clock.tick(60) / 1000.0
+        current_fps = clock.get_fps()
         dt = min(0.05, max(0.0, raw_dt))
         screen, sw, sh, ground_y = _sync_screen_and_entities(screen)
 
@@ -892,6 +893,7 @@ def _run_combat_loop(
             bg=bg,
             phase_label=phase_str,
             match_mode=match_mode,
+            fps=current_fps,
         )
 
         if paused and winner_team is None:

@@ -14,14 +14,26 @@ def draw_combat_hud(
     live_a_count: int,
     live_b_count: int,
     font_hud: pygame.font.Font,
+    fps: float | None = None,
+    clock: pygame.time.Clock | None = None,
 ) -> tuple[int, int]:
     hud_rect = pygame.Rect(0, 0, w, 34)
     pygame.draw.rect(screen, (18, 20, 26), hud_rect)
     mins = int(elapsed) // 60
     secs = int(elapsed) % 60
+
+    resolved_fps = fps
+    if resolved_fps is None and clock is not None:
+        resolved_fps = clock.get_fps()
+
+    fps_str = (
+        f"{resolved_fps:.0f}"
+        if resolved_fps is not None and resolved_fps > 0
+        else "--"
+    )
     state_txt = "PAUSA" if paused else "COMBATE"
     hud_line = (
-        f"{mins:02d}:{secs:02d} | {state_txt} | "
+        f"FPS: {fps_str} | {state_txt} | "
         f"{terrain_name.upper()} | "
         f"A(Amarillo):{live_a_count} vs B(Rojo):{live_b_count} | "
         f"[P] Pausa [R] Terreno [ESC] Editor"
@@ -200,3 +212,5 @@ def draw_battle_over_overlay(
                 r_btn.centery - t_s.get_height() // 2,
             ),
         )
+
+

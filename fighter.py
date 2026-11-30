@@ -1243,14 +1243,14 @@ class Fighter:
             and self.shurikens_remaining > 0
         )
         can_throw_shuriken = (
-            self.kind == "ninja"
-            and shurikens is not None
-            and self.shurikens_remaining > 0
-            and (
-                (self.attack_range < dist <= self.ranged_range)
-                or (must_use_shuriken and dist <= self.ranged_range)
-            )
-        )
+    self.kind == "ninja"
+    and shurikens is not None
+    and self.shurikens_remaining > 0
+    and dist > self.attack_range
+    and dist <= self.ranged_range
+    )
+        
+
         target_y = (
             float(target.ground_y - ECLIPSO_FLIGHT_ALTITUDE_PX - 24.0)
             if target.is_flying
