@@ -12,6 +12,7 @@ UNIT_POP_COST: dict[str, int] = {
     "ninja": 4,
     "eclipsor": 4,
     "juggerknight": 5,
+    "magikill": 8,
 }
 
 RANDOM_MATCHUP_KEY = "batalla_random"
@@ -36,22 +37,24 @@ def _build_matchups_from_presets() -> dict[str, dict[str, object]]:
     if "cataclismo_total" not in built:
         built["cataclismo_total"] = {
             "label": "Cataclismo Total",
-            "pop_cap": 210,
+            "pop_cap": 100,
             "team_a": {
-                "juggerknight": 12,
-                "lanzatonio": 12,
-                "sword": 24,
-                "archidon": 20,
-                "ninja": 12,
-                "eclipsor": 0,
+                "sword": 10,
+                "archidon": 8,
+                "lanzatonio": 5,
+                "ninja": 4,
+                "eclipsor": 4,
+                "juggerknight": 3,
+                "magikill": 1,
             },
             "team_b": {
-                "juggerknight": 12,
-                "lanzatonio": 12,
-                "sword": 24,
-                "archidon": 20,
-                "ninja": 12,
-                "eclipsor": 0,
+                "sword": 10,
+                "archidon": 8,
+                "lanzatonio": 5,
+                "ninja": 4,
+                "eclipsor": 4,
+                "juggerknight": 3,
+                "magikill": 1,
             },
         }
     return built
@@ -86,6 +89,11 @@ _ALIASES = {
     "juggerknights": "juggerknight",
     "jugger": "juggerknight",
     "jugg": "juggerknight",
+    "magikill": "magikill",
+    "magikills": "magikill",
+    "mago": "magikill",
+    "magos": "magikill",
+    "mage": "magikill",
 }
 
 
@@ -116,6 +124,7 @@ def counts_from_roster(roster: Iterable[str]) -> dict[str, int]:
         "ninja": 0,
         "eclipsor": 0,
         "juggerknight": 0,
+        "magikill": 0,
     }
     for raw_kind in roster:
         kind = normalize_kind(str(raw_kind))
@@ -213,3 +222,5 @@ def get_matchup_label(matchup_name: str) -> str:
     if isinstance(raw_label, str) and raw_label.strip():
         return raw_label.strip()
     return matchup_name.replace("_", " ").title()
+
+

@@ -783,3 +783,95 @@ class DamagePopup:
         draw_y = sy - surf.get_height() // 2
         screen.blit(shadow, (draw_x + 1, draw_y + 1))
         screen.blit(surf, (draw_x, draw_y))
+
+
+class MagicExplosion:
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        max_radius: float = 75.0,
+        outer_color: tuple[int, int, int] = (245, 165, 36),
+        core_color: tuple[int, int, int] = (255, 238, 150),
+        duration: float = 0.34,
+    ):
+        self.x = x
+        self.y = y
+        self.max_radius = max(12.0, float(max_radius))
+        self.outer_color = outer_color
+        self.core_color = core_color
+        self.age = 0.0
+        self.max_age = max(0.08, float(duration))
+        self.active = True
+        self._sparks: list[tuple[float, float, float]] = []
+        for idx in range(10):
+            ang = (math.tau / 10.0) * idx + random.uniform(-0.18, 0.18)
+            dist_ratio = random.uniform(0.55, 1.0)
+            spark_r = random.uniform(2.5, 4.5)
+            self._sparks.append((ang, dist_ratio, spark_r))
+
+    def update(self, dt: float) -> bool:
+        if not self.active or dt <= 0.0:
+            return self.active
+        self.age += dt
+        if self.age >= self.max_age:
+            self.active = False
+            return False
+        return True
+
+    def draw(self, screen: pygame.Surface, cam_x: float) -> None:
+        if not self.active:
+            return
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.y))
+        margin = int(self.max_radius) + 24
+        if sx < -margin or sx > screen.get_width() + margin:
+            return
+
+        progress = max(0.0, min(1.0, self.age / self.max_age))
+        fade = 1.0 - progress
+        ease_out = 1.0 - ((1.0 - progress) ** 2.2)
+
+        cur_radius = max(4.0, self.max_radius * ease_out)
+        core_radius = max(
+            2.0, self.max_radius * 0.45 * (1.0 - progress * 0.65) * fade
+        )
+
+        surf_size = int(math.ceil(self.max_radius * 2.0 + 20.0))
+        half = surf_size // 2
+        fx_surf = pygame.Surface((surf_size, surf_size), pygame.SRCALPHA)
+
+        core_alpha = max(0, min(255, int(round(195 * fade))))
+        if core_radius >= 2.0 and core_alpha > 0:
+            pygame.draw.circle(
+                fx_surf,
+                (*self.core_color, core_alpha),
+                (half, half),
+                int(round(core_radius)),
+            )
+
+        ring_alpha = max(0, min(255, int(round(235 * fade))))
+        ring_w = max(2, int(round(6.0 * fade + 1.0)))
+        if ring_alpha > 0:
+            pygame.draw.circle(
+                fx_surf,
+                (*self.outer_color, ring_alpha),
+                (half, half),
+                int(round(cur_radius)),
+                width=ring_w,
+            )
+
+        spark_alpha = max(0, min(255, int(round(220 * fade))))
+        if spark_alpha > 0:
+            for ang, dist_ratio, spark_r in self._sparks:
+                dist = cur_radius * dist_ratio
+                px = half + math.cos(ang) * dist
+                py = half + math.sin(ang) * dist
+                pygame.draw.circle(
+                    fx_surf,
+                    (*self.core_color, spark_alpha),
+                    (int(round(px)), int(round(py))),
+                    max(1, int(round(spark_r * fade))),
+                )
+
+        screen.blit(fx_surf, (sx - half, sy - half))

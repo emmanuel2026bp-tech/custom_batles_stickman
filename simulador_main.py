@@ -15,6 +15,7 @@ from combat_effects import (
     DamagePopup,
     ImpactDust,
     LimbPiece,
+    MagicExplosion,
     ShurikenProjectile,
     SplatterParticle,
 )
@@ -49,15 +50,18 @@ if TYPE_CHECKING:
 INITIAL_ENEMY_SPACING_MULT: float = 1.20
 
 # 0 = vanguardia pesada (más cerca del centro: juggerknight / lanzatonio)
-# 1 = segunda línea / medio (sword)
-# 2 = retaguardia a distancia / aire (archidon / eclipsor)
+# 1 = segunda línea / medio / súbditos (sword / subdito / minibon)
+# 2 = retaguardia a distancia / área / aire (archidon / magikill / eclipsor)
 # 3 = flanqueo / última fila (shadowrath / ninja)
 _FORMATION_RANK: dict[str, int] = {
     "juggerknight": 0,
     "lanzatonio": 0,
     "lanzatonio_elite": 0,
     "sword": 1,
+    "subdito": 1,
+    "minibon": 1,
     "archidon": 2,
+    "magikill": 2,
     "eclipsor": 2,
     "shadowrath": 3,
     "ninja": 3,
@@ -73,6 +77,8 @@ _MELEE_KINDS: set[str] = {
     "juggerknight",
     "lanzatonio",
     "sword",
+    "subdito",
+    "minibon",
     "shadowrath",
     "ninja",
 }
@@ -82,6 +88,12 @@ def _canonical_kind(raw_kind: object) -> str:
     text = str(raw_kind or "").strip().lower()
     norm = normalize_kind(text).strip().lower() if text else ""
     candidate = norm or text
+    if (
+        candidate in ("subdito", "minibon")
+        or "subdit" in candidate
+        or "minibon" in candidate
+    ):
+        return "subdito"
     if "lanza" in candidate:
         return "lanzatonio"
     if "jugger" in candidate:
@@ -90,11 +102,30 @@ def _canonical_kind(raw_kind: object) -> str:
         return "sword"
     if "archi" in candidate or "arco" in candidate:
         return "archidon"
+    if "magik" in candidate or "mago" in candidate or "mage" in candidate:
+        return "magikill"
     if "eclips" in candidate:
         return "eclipsor"
     if "shadow" in candidate or "ninja" in candidate:
         return "shadowrath"
     return candidate
+
+
+def _is_subdito_fighter(fighter: Fighter) -> bool:
+    if bool(getattr(fighter, "is_subdito", False)):
+        return True
+    raw_kind = str(getattr(fighter, "kind", "") or "").strip().lower()
+    norm = normalize_kind(raw_kind).strip().lower() if raw_kind else ""
+    return raw_kind in ("subdito", "minibon") or norm in (
+        "subdito",
+        "minibon",
+    )
+
+
+def _is_magikill_fighter(fighter: Fighter) -> bool:
+    raw_kind = str(getattr(fighter, "kind", "") or "").strip().lower()
+    norm = normalize_kind(raw_kind).strip().lower() if raw_kind else ""
+    return _canonical_kind(norm or raw_kind) == "magikill"
 
 
 def _fighter_pop_cost(fighter: Fighter) -> int:
@@ -120,9 +151,19 @@ def _resolve_formation_rank(raw_kind: str) -> int:
     raw_low = raw_kind.strip().lower()
     if "jugger" in raw_low or "lanza" in raw_low:
         return 0
-    if "sword" in raw_low or "espada" in raw_low:
+    if (
+        "sword" in raw_low
+        or "espada" in raw_low
+        or "subdit" in raw_low
+        or "minibon" in raw_low
+    ):
         return 1
-    if "archi" in raw_low or "arco" in raw_low or "eclips" in raw_low:
+    if (
+        "archi" in raw_low
+        or "arco" in raw_low
+        or "eclips" in raw_low
+        or "magik" in raw_low
+    ):
         return 2
     if "shadow" in raw_low or "ninja" in raw_low:
         return 3
@@ -200,6 +241,43 @@ def _build_team_fighters(
             )
         fighters.append(Fighter(kind, team, x, ground_y, orig_idx))
     return fighters
+
+
+def _advance_subditos_ahead_of_magikill(
+    allies: list[Fighter],
+    world_w: int,
+    eff_dt: float,
+) -> None:
+    """Mantiene a los súbditos avanzando por delante de los Magikill de su mismo equipo."""
+    if eff_dt <= 0.0:
+        return
+
+    alive_subditos = [f for f in allies if f.alive and _is_subdito_fighter(f)]
+    alive_magikill = [f for f in allies if f.alive and _is_magikill_fighter(f)]
+    if not alive_subditos or not alive_magikill:
+        return
+
+    min_x = 100.0
+    max_x = max(min_x + 40.0, float(world_w) - 100.0)
+    step_advance = min(110.0 * eff_dt, 5.0)
+    lead_margin = 18.0
+
+    for sub in alive_subditos:
+        team = str(getattr(sub, "team", "A")).upper()
+        if team == "A":
+            front_mage_x = max(m.x for m in alive_magikill)
+            desired_x = min(max_x, front_mage_x + lead_margin)
+            if sub.x < desired_x:
+                sub.x = min(desired_x, sub.x + step_advance)
+                if hasattr(sub, "vx"):
+                    sub.vx = max(float(getattr(sub, "vx", 0.0)), 85.0)
+        else:
+            front_mage_x = min(m.x for m in alive_magikill)
+            desired_x = max(min_x, front_mage_x - lead_margin)
+            if sub.x > desired_x:
+                sub.x = max(desired_x, sub.x - step_advance)
+                if hasattr(sub, "vx"):
+                    sub.vx = min(float(getattr(sub, "vx", 0.0)), -85.0)
 
 
 def _spread_melee_combatants(
@@ -414,6 +492,7 @@ def _shift_entities_y(
     popups: list[DamagePopup],
     trails: list[ChargeTrail] | None = None,
     dust: list[ImpactDust] | None = None,
+    explosions: list[MagicExplosion] | None = None,
 ) -> None:
     """Actualiza ground_y y desplaza en Y a las entidades activas al cambiar el tamaño de pantalla."""
     for f in fighters:
@@ -424,7 +503,9 @@ def _shift_entities_y(
         if hasattr(f, "pile_offset_y"):
             f.pile_offset_y = 0.0
 
-    extra_lists = [lst for lst in (trails, dust) if lst is not None]
+    extra_lists = [
+        lst for lst in (trails, dust, explosions) if lst is not None
+    ]
     for collection in (
         particles,
         stains,
@@ -456,6 +537,7 @@ def _apply_new_terrain(
     popups: list[DamagePopup],
     trails: list[ChargeTrail] | None = None,
     dust: list[ImpactDust] | None = None,
+    explosions: list[MagicExplosion] | None = None,
 ) -> int:
     old_ground_y = bg.ground_y
     bg.randomize_terrain(rng)
@@ -473,6 +555,7 @@ def _apply_new_terrain(
         popups,
         trails=trails,
         dust=dust,
+        explosions=explosions,
     )
     return new_ground_y
 
@@ -566,6 +649,7 @@ def _run_combat_loop(
     popups: list[DamagePopup] = []
     charge_trails: list[ChargeTrail] = []
     impact_dust: list[ImpactDust] = []
+    explosions: list[MagicExplosion] = []
 
     cam_x = max(
         0.0,
@@ -603,6 +687,7 @@ def _run_combat_loop(
                 popups,
                 trails=charge_trails,
                 dust=impact_dust,
+                explosions=explosions,
             )
             ground_y = new_gy
         cur_w, cur_h = cur_screen.get_size()
@@ -668,6 +753,7 @@ def _run_combat_loop(
                         popups,
                         trails=charge_trails,
                         dust=impact_dust,
+                        explosions=explosions,
                     )
                 elif event.key == pygame.K_1:
                     sim_speed = 1.0
@@ -746,6 +832,7 @@ def _run_combat_loop(
                     shurikens=shurikens,
                     trails=charge_trails,
                     dust=impact_dust,
+                    explosions=explosions,
                 )
             for f in fighters_b:
                 f.update(
@@ -762,8 +849,11 @@ def _run_combat_loop(
                     shurikens=shurikens,
                     trails=charge_trails,
                     dust=impact_dust,
+                    explosions=explosions,
                 )
 
+            _advance_subditos_ahead_of_magikill(fighters_a, world_w, eff_dt)
+            _advance_subditos_ahead_of_magikill(fighters_b, world_w, eff_dt)
             _spread_melee_combatants(fighters_a, fighters_b, world_w, eff_dt)
             _spread_melee_combatants(fighters_b, fighters_a, world_w, eff_dt)
             _unstuck_edge_fighters(
@@ -820,6 +910,10 @@ def _run_combat_loop(
                 d.update(eff_dt, ground_y)
             impact_dust = [d for d in impact_dust if d.active]
 
+            for fx in explosions:
+                fx.update(eff_dt)
+            explosions = [fx for fx in explosions if fx.active]
+
             particles = [
                 p for p in particles if p.update(eff_dt, ground_y, stains)
             ]
@@ -859,6 +953,8 @@ def _run_combat_loop(
             trail.draw(screen, cam_x)
         for d in impact_dust:
             d.draw(screen, cam_x)
+        for fx in explosions:
+            fx.draw(screen, cam_x)
         for piece in pieces:
             piece.draw(screen, cam_x)
         for f in fighters_a:

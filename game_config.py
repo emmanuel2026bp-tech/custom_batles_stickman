@@ -24,7 +24,7 @@ TEAM_COLORS: dict[str, tuple[int, int, int]] = {
 }
 
 # Estadísticas base y multiplicadores de daño por tipo de unidad
-# Referencia de población: sword = 1, archidon = 2, lanzatonio = 3, ninja (Shadowrath) = 4, eclipsor = 4, juggerknight = 5
+# Referencia de población: sword = 1, archidon = 2, lanzatonio = 3, ninja (Shadowrath) = 4, eclipsor = 4, juggerknight = 5, magikill = 8, subdito = 0 (invocado)
 UNIT_STATS: dict[str, dict[str, object]] = {
     "sword": {
         "label": "Sword",
@@ -48,6 +48,7 @@ UNIT_STATS: dict[str, dict[str, object]] = {
             "ninja": 1.0,
             "eclipsor": 1.0,
             "juggerknight": 13.0 / 8.0,
+            "magikill": 1.0,
         },
     },
     "archidon": {
@@ -70,6 +71,7 @@ UNIT_STATS: dict[str, dict[str, object]] = {
             "ninja": 15.0 / 12.0,
             "eclipsor": 15.0 / 12.0,
             "juggerknight": 1.0,
+            "magikill": 15.0 / 12.0,
         },
     },
     "lanzatonio": {
@@ -92,6 +94,7 @@ UNIT_STATS: dict[str, dict[str, object]] = {
             "ninja": 15.0 / 12.0,
             "eclipsor": 15.0 / 12.0,
             "juggerknight": 1.0,
+            "magikill": 15.0 / 12.0,
         },
     },
     "ninja": {
@@ -118,6 +121,7 @@ UNIT_STATS: dict[str, dict[str, object]] = {
             "ninja": 30.0 / 25.0,
             "eclipsor": 30.0 / 25.0,
             "juggerknight": 1.0,
+            "magikill": 30.0 / 25.0,
         },
     },
     "eclipsor": {
@@ -140,6 +144,7 @@ UNIT_STATS: dict[str, dict[str, object]] = {
             "ninja": 25.0 / 18.0,
             "eclipsor": 25.0 / 18.0,
             "juggerknight": 1.0,
+            "magikill": 1.0,
         },
     },
     "juggerknight": {
@@ -174,6 +179,65 @@ UNIT_STATS: dict[str, dict[str, object]] = {
             "ninja": 1.0,
             "eclipsor": 1.0,
             "juggerknight": 23.0 / 17.0,
+            "magikill": 1.0,
+        },
+    },
+    "magikill": {
+        "label": "Magikill",
+        "weight": "ligero",
+        "movement": "terrestre",
+        "role": "area",
+        "pop": 8,
+        "hp": 180,
+        "atk": 45,
+        "range": 320.0,
+        "speed": 50.0,
+        "cooldown": 4.0,
+        "arrow_block_chance": 0.0,
+        "explosion_radius": 75.0,
+        "max_explosion_targets": 5,
+        "explosion_stun_duration": 3.0,
+        "summon_cooldown": 10.0,
+        "summon_kind": "sword",
+        "summon_is_mini_sword": True,
+        "summon_lead_px": 16.0,
+        "color": (196, 148, 46),
+        "vs_mult": {
+            "sword": 1.0,
+            "archidon": 1.0,
+            "lanzatonio": 1.0,
+            "ninja": 1.0,
+            "eclipsor": 1.0,
+            "juggerknight": 1.0,
+            "magikill": 1.0,
+        },
+    },
+    "subdito": {
+        "label": "Súbdito",
+        "weight": "ligero",
+        "movement": "terrestre",
+        "role": "cuerpo_a_cuerpo",
+        "pop": 0,
+        "hp": 48,
+        "atk": 4,
+        "range": 38.0,
+        "speed": 50.0,
+        "cooldown": 1.0,
+        "arrow_block_chance": 0.0,
+        "visual_scale": 0.65,
+        "is_subdito": True,
+        "advance_ahead_of_magikill": True,
+        "magikill_lead_px": 16.0,
+        "color": (218, 134, 64),
+        "vs_mult": {
+            "sword": 1.0,
+            "archidon": 1.0,
+            "lanzatonio": 13.0 / 8.0,
+            "ninja": 1.0,
+            "eclipsor": 1.0,
+            "juggerknight": 13.0 / 8.0,
+            "magikill": 1.0,
+            "subdito": 1.0,
         },
     },
 }
@@ -298,21 +362,23 @@ GLOBAL_FIGHT_PRESETS: tuple[
         "cataclismo_total",
         "Cataclismo Total",
         {
-            "sword": 15,
-            "archidon": 10,
-            "lanzatonio": 6,
+            "sword": 10,
+            "archidon": 8,
+            "lanzatonio": 5,
             "ninja": 4,
             "eclipsor": 4,
             "juggerknight": 3,
+            "magikill": 1,
         },
         {
-            "sword": 15,
-            "archidon": 10,
-            "lanzatonio": 6,
+            "sword": 10,
+            "archidon": 8,
+            "lanzatonio": 5,
             "ninja": 4,
             "eclipsor": 4,
             "juggerknight": 3,
+            "magikill": 1,
         },
         100,
-    )
+    ),
 )

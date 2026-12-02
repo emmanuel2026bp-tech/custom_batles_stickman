@@ -34,6 +34,7 @@ UNIT_ORDER: tuple[str, ...] = (
     "ninja",
     "eclipsor",
     "juggerknight",
+    "magikill",
 )
 
 
@@ -367,7 +368,7 @@ def run_match_editor(
         top_y = max(36, int(h * 0.05))
         bottom_margin = max(28, int(h * 0.038))
         panel_w = max(360, w - margin_x * 2)
-        panel_h = max(410, h - top_y - bottom_margin)
+        panel_h = max(440, h - top_y - bottom_margin)
         panel = pygame.Rect(margin_x, top_y, panel_w, panel_h)
 
         top_bar_y = panel.y + 14
@@ -386,8 +387,8 @@ def run_match_editor(
         col_w = (panel.w - 32 - col_gap) // 2
         col_top = top_bar_y + 42
         min_rows_h = len(UNIT_ORDER) * 25 + 38
-        avail_for_cards = max(min_rows_h, footer_y - col_top - 96)
-        col_h = max(min_rows_h, min(295, int(panel.h * 0.42), avail_for_cards))
+        avail_for_cards = max(min_rows_h, footer_y - col_top - 102)
+        col_h = max(min_rows_h, min(335, int(panel.h * 0.47), avail_for_cards))
 
         card_a = pygame.Rect(panel.x + 16, col_top, col_w, col_h)
         card_b = pygame.Rect(card_a.right + col_gap, col_top, col_w, col_h)
@@ -1278,5 +1279,3 @@ def draw_end_overlay(
         hint_surf, (box.centerx - hint_surf.get_width() // 2, box.bottom - 28)
     )
     return btn_map
-
-

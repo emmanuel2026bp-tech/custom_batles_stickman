@@ -236,6 +236,32 @@ def play_jugger_hit_sound() -> None:
     _play_sound_obj(snd)
 
 
+def play_magikill_explosion_sound() -> None:
+    """Detonación mágica grave con destello agudo para el Magikill."""
+    if _SOUND_MUTED:
+        return
+    shift = _SFX_RNG.uniform(0.92, 1.08)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 135.0 * shift
+        f1 = 34.0 * shift
+        sweep_phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.42) * (t * t))
+        boom = math.sin(sweep_phase) * 0.90
+        sub = math.sin(2.0 * math.pi * (44.0 * shift) * t) * 0.78
+        arc = (
+            math.sin(2.0 * math.pi * (740.0 * shift) * t)
+            * math.exp(-t * 24.0)
+            * 0.34
+        )
+        return math.tanh((boom + sub + arc) * 1.75)
+
+    snd = _build_custom_sound(0.28, _gen, volume=0.92, decay_rate=4.2)
+    if snd is not None:
+        snd.set_volume(1.0)
+    _play_sound_obj(snd)
+
+
 def play_leap_attack_sound() -> None:
     """Ataque en salto de Sword."""
     if _SOUND_MUTED:

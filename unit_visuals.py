@@ -5,6 +5,7 @@ import pygame
 
 ECLIPSO_FLIGHT_ALTITUDE_PX: float = 120.0
 ECLIPSO_TEAM_B_BODY_COLOR: tuple[int, int, int] = (198, 44, 48)
+SUBDITO_SIZE_SCALE: float = 0.92
 
 
 def draw_python_shield(
@@ -70,6 +71,164 @@ def draw_python_shield(
 
     pygame.draw.circle(screen, eye_col, (eye_blue_x, eye_blue_y), 1)
     pygame.draw.circle(screen, eye_col, (eye_yellow_x, eye_yellow_y), 1)
+
+
+def draw_subdito_visual(
+    screen: pygame.Surface,
+    *,
+    sx: int,
+    sy: int,
+    facing: int,
+    walk_phase: float,
+    atk_timer: float,
+    cooldown: float,
+    flash: bool,
+    scale: float = 1.0,
+) -> None:
+    """Dibuja un súbdito erguido (sin joroba) con espada más corta, máscara ósea y hoja blanca."""
+    raw_scale = max(0.35, float(scale))
+    s = SUBDITO_SIZE_SCALE * (0.90 + 0.10 * raw_scale if raw_scale < 1.0 else raw_scale)
+
+    body_col = (255, 255, 255) if flash else (12, 13, 18)
+    mask_main = (255, 255, 255) if flash else (216, 212, 204)
+    mask_shade = (255, 255, 255) if flash else (138, 132, 126)
+    mask_crack = (255, 255, 255) if flash else (82, 76, 72)
+    mask_hole = (255, 255, 255) if flash else (12, 13, 18)
+    hilt_col = (255, 255, 255) if flash else (196, 152, 48)
+    blade_col = (255, 255, 255) if flash else (238, 241, 246)
+    blade_shadow = (255, 255, 255) if flash else (156, 162, 176)
+
+    def pt(dx: float, dy: float) -> tuple[int, int]:
+        return (
+            int(round(sx + dx * facing * s)),
+            int(round(sy + dy * s)),
+        )
+
+    def lw(base_w: float) -> int:
+        return max(1, int(round(base_w * s)))
+
+    stride = math.sin(walk_phase) * 5.2
+    bob = abs(math.cos(walk_phase)) * 1.1
+
+    # Eje erguido sin joroba: cadera, hombros, cuello y cabeza alineados
+    hip_x, hip_y = 0.0, -15.0 - bob * 0.4
+    shoulder_x, shoulder_y = 0.5, -31.5 - bob * 0.7
+    neck_x, neck_y = 0.5, -35.5 - bob * 0.8
+    head_x, head_y = 1.2, -37.5 - bob
+
+    # Piernas negras con paso marcado y pies apoyados en el suelo
+    back_foot_x = -4.8 - stride
+    front_foot_x = 5.2 + stride
+    for fx in (back_foot_x, front_foot_x):
+        pygame.draw.line(
+            screen, body_col, pt(hip_x, hip_y), pt(fx, -1.5), lw(4.6)
+        )
+        pygame.draw.line(
+            screen, body_col, pt(fx - 1.5, -1.2), pt(fx + 4.2, -1.2), lw(3.4)
+        )
+
+    # Torso recto/erguido y cuello
+    pygame.draw.line(
+        screen, body_col, pt(hip_x, hip_y), pt(shoulder_x, shoulder_y), lw(5.8)
+    )
+    pygame.draw.line(
+        screen, body_col, pt(shoulder_x, shoulder_y), pt(neck_x, neck_y), lw(5.2)
+    )
+
+    # Brazo trasero ligeramente hacia atrás
+    pygame.draw.line(
+        screen,
+        body_col,
+        pt(shoulder_x - 1.0, shoulder_y + 2.5),
+        pt(-4.5, -18.5 - bob * 0.4),
+        lw(4.2),
+    )
+
+    # Ángulo de golpe o guardia frontal erguida
+    atk_ratio = 0.0
+    if cooldown > 0.0 and atk_timer > 0.0:
+        atk_ratio = max(0.0, min(1.0, atk_timer / cooldown))
+    if atk_ratio > 0.65:
+        swing_lift = -9.5
+    elif atk_ratio > 0.25:
+        swing_lift = 3.5
+    else:
+        swing_lift = 0.0
+
+    hand_x = 11.5
+    hand_y = -20.0 - bob * 0.5 + swing_lift
+    pygame.draw.line(
+        screen,
+        body_col,
+        pt(shoulder_x + 0.5, shoulder_y + 2.0),
+        pt(hand_x, hand_y),
+        lw(4.2),
+    )
+    pygame.draw.circle(screen, body_col, pt(hand_x, hand_y), lw(3.4))
+
+    # Empuñadura dorada y espada blanca curva más corta con rama lateral
+    grip_tail = (hand_x - 3.4, hand_y + 2.9)
+    guard_pt = (hand_x + 2.8, hand_y - 2.0)
+    pygame.draw.line(
+        screen, hilt_col, pt(*grip_tail), pt(*guard_pt), lw(3.8)
+    )
+
+    blade_pts = [
+        pt(guard_pt[0], guard_pt[1]),
+        pt(hand_x + 7.0, hand_y - 5.6),
+        pt(hand_x + 11.5, hand_y - 8.5),
+        pt(hand_x + 15.0, hand_y - 12.2),
+        pt(hand_x + 17.8, hand_y - 16.5),
+    ]
+    pygame.draw.lines(screen, blade_col, False, blade_pts, lw(3.1))
+
+    branch_pts = [
+        pt(hand_x + 11.5, hand_y - 8.5),
+        pt(hand_x + 14.8, hand_y - 8.8),
+        pt(hand_x + 16.6, hand_y - 10.3),
+    ]
+    pygame.draw.lines(screen, blade_shadow, False, branch_pts, lw(2.0))
+
+    # Máscara/calavera ósea erguida con cuerno superior y cuenca oscura
+    mask_poly = [
+        pt(head_x - 4.0, head_y + 5.0),
+        pt(head_x - 5.0, head_y - 3.5),
+        pt(head_x - 1.5, head_y - 7.5),
+        pt(head_x + 1.0, head_y - 13.0),
+        pt(head_x + 3.8, head_y - 7.0),
+        pt(head_x + 7.5, head_y - 1.0),
+        pt(head_x + 6.5, head_y + 5.2),
+        pt(head_x + 2.0, head_y + 3.5),
+    ]
+    pygame.draw.polygon(screen, mask_main, mask_poly)
+
+    shade_poly = [
+        pt(head_x - 4.0, head_y + 5.0),
+        pt(head_x - 5.0, head_y - 3.5),
+        pt(head_x + 0.5, head_y - 5.5),
+        pt(head_x - 0.8, head_y + 4.0),
+    ]
+    pygame.draw.polygon(screen, mask_shade, shade_poly)
+
+    pygame.draw.lines(
+        screen,
+        mask_crack,
+        False,
+        [
+            pt(head_x - 2.0, head_y - 6.5),
+            pt(head_x - 1.0, head_y - 3.5),
+            pt(head_x + 0.5, head_y - 2.0),
+        ],
+        lw(1.3),
+    )
+
+    eye_poly = [
+        pt(head_x + 1.2, head_y - 1.8),
+        pt(head_x + 5.6, head_y - 1.0),
+        pt(head_x + 5.0, head_y + 2.2),
+        pt(head_x + 0.8, head_y + 1.5),
+    ]
+    pygame.draw.polygon(screen, mask_hole, eye_poly)
 
 
 def draw_shadowrath_visual(
@@ -427,6 +586,201 @@ def draw_juggerknight_visual(
     )
 
 
+def draw_magikill_visual(
+    screen: pygame.Surface,
+    *,
+    sx: int,
+    sy: int,
+    facing: int,
+    team_color: tuple[int, int, int],
+    walk_phase: float,
+    atk_timer: float,
+    cooldown: float,
+    flash: bool,
+) -> None:
+    """Dibuja al Magikill con cuerpo del color del equipo, sombrero moderado, bastón delgado y caminata simple."""
+    body_col = (255, 255, 255) if flash else team_color
+    outline_col = (255, 255, 255) if flash else (12, 14, 20)
+    hat_dark = (255, 255, 255) if flash else (76, 54, 38)
+    hat_mid = (255, 255, 255) if flash else (98, 70, 48)
+    gold_col = (255, 255, 255) if flash else (238, 174, 42)
+    gold_light = (255, 255, 255) if flash else (255, 224, 102)
+    staff_col = (255, 255, 255) if flash else (52, 56, 68)
+    orb_glow = (255, 255, 255) if flash else (255, 214, 68)
+    orb_core = (255, 255, 255) if flash else (255, 250, 210)
+    trim_team = (255, 255, 255) if flash else team_color
+
+    stride = math.sin(walk_phase) * 6.0
+    bob = abs(math.cos(walk_phase)) * 1.2
+
+    cast_lift = 0.0
+    if cooldown > 0.0:
+        ready_ratio = 1.0 - max(0.0, min(1.0, atk_timer / cooldown))
+        if ready_ratio > 0.85:
+            cast_lift = (ready_ratio - 0.85) / 0.15 * 5.0
+
+    hip_x = sx - facing * 3
+    hip_y = int(round(sy - 16 - bob * 0.4))
+    shoulder_x = sx + facing * 2
+    shoulder_y = int(round(sy - 32 - bob * 0.7))
+    head_x = sx + facing * 5
+    head_y = int(round(sy - 39 - bob))
+
+    # Cada pierna como una sola pieza moviéndose adelante y atrás
+    foot_a_x = int(round(hip_x + stride * facing))
+    foot_b_x = int(round(hip_x - stride * facing))
+
+    for fx in (foot_a_x, foot_b_x):
+        pygame.draw.line(screen, outline_col, (hip_x, hip_y), (fx, sy), 5)
+        pygame.draw.line(screen, body_col, (hip_x, hip_y), (fx, sy), 3)
+
+    pygame.draw.line(
+        screen, outline_col, (hip_x, hip_y), (shoulder_x, shoulder_y), 6
+    )
+    pygame.draw.line(
+        screen, body_col, (hip_x, hip_y), (shoulder_x, shoulder_y), 4
+    )
+
+    pygame.draw.circle(screen, outline_col, (head_x, head_y), 7)
+    pygame.draw.circle(screen, body_col, (head_x, head_y), 6)
+
+    # Bastón mágico delgado sostenido al frente
+    staff_x = sx + facing * 14
+    staff_bot_y = int(round(sy - 1 - cast_lift))
+    staff_top_y = int(round(sy - 44 - cast_lift))
+
+    pygame.draw.line(
+        screen, outline_col, (staff_x, staff_bot_y), (staff_x, staff_top_y), 3
+    )
+    pygame.draw.line(
+        screen, staff_col, (staff_x, staff_bot_y), (staff_x, staff_top_y), 2
+    )
+    pygame.draw.line(
+        screen,
+        gold_col,
+        (staff_x - 2, staff_bot_y - 3),
+        (staff_x + 2, staff_bot_y - 3),
+        1,
+    )
+    pygame.draw.polygon(
+        screen,
+        staff_col,
+        [
+            (staff_x - 2, staff_bot_y - 2),
+            (staff_x + 2, staff_bot_y - 2),
+            (staff_x, staff_bot_y + 1),
+        ],
+    )
+
+    hand_upper_y = int(round(shoulder_y - 3 - cast_lift * 0.6))
+    hand_lower_y = int(round(shoulder_y + 6 - cast_lift * 0.4))
+    elbow_x = shoulder_x + facing * 6
+
+    pygame.draw.line(
+        screen, outline_col, (shoulder_x, shoulder_y), (elbow_x, hand_lower_y + 1), 5
+    )
+    pygame.draw.line(
+        screen, body_col, (shoulder_x, shoulder_y), (elbow_x, hand_lower_y + 1), 3
+    )
+    pygame.draw.line(
+        screen, outline_col, (elbow_x, hand_lower_y + 1), (staff_x, hand_lower_y), 5
+    )
+    pygame.draw.line(
+        screen, body_col, (elbow_x, hand_lower_y + 1), (staff_x, hand_lower_y), 3
+    )
+    pygame.draw.line(
+        screen,
+        outline_col,
+        (shoulder_x + facing * 1, shoulder_y - 1),
+        (staff_x, hand_upper_y),
+        5,
+    )
+    pygame.draw.line(
+        screen,
+        body_col,
+        (shoulder_x + facing * 1, shoulder_y - 1),
+        (staff_x, hand_upper_y),
+        3,
+    )
+
+    orb_center = (staff_x, staff_top_y - 3)
+    glow_radius = 6 if cast_lift > 0.5 else 5
+    pygame.draw.circle(screen, gold_col, orb_center, glow_radius)
+    pygame.draw.circle(screen, orb_glow, orb_center, 3)
+    pygame.draw.circle(screen, orb_core, orb_center, 2)
+
+    brim_y = head_y - 4
+    brim_tilt = facing * 1
+    brim_pts = [
+        (head_x - facing * 10, brim_y),
+        (head_x + facing * 11, brim_y + brim_tilt),
+        (head_x + facing * 10, brim_y + brim_tilt + 2),
+        (head_x - facing * 9, brim_y + 2),
+    ]
+    pygame.draw.polygon(screen, gold_col, brim_pts)
+    pygame.draw.line(
+        screen,
+        gold_light,
+        (head_x - facing * 9, brim_y),
+        (head_x + facing * 10, brim_y + brim_tilt),
+        1,
+    )
+
+    hat_base_l = head_x - facing * 7
+    hat_base_r = head_x + facing * 8
+    hat_mid_y = brim_y - 7
+    hat_mid_l = head_x - facing * 5
+    hat_mid_r = head_x + facing * 6
+    hat_top_y = brim_y - 15
+    hat_tip_x = head_x + facing * 1
+
+    pygame.draw.polygon(
+        screen,
+        hat_dark,
+        [
+            (hat_base_l, brim_y),
+            (hat_mid_l, hat_mid_y),
+            (hat_mid_r, hat_mid_y),
+            (hat_base_r, brim_y + 1),
+        ],
+    )
+    pygame.draw.circle(screen, gold_col, (head_x - facing * 1, brim_y - 4), 1)
+    pygame.draw.circle(screen, gold_col, (head_x + facing * 4, brim_y - 4), 1)
+    pygame.draw.line(
+        screen,
+        trim_team,
+        (hat_base_l + facing * 1, brim_y - 1),
+        (hat_base_r - facing * 1, brim_y),
+        2,
+    )
+
+    pygame.draw.polygon(
+        screen,
+        hat_mid,
+        [
+            (hat_mid_l + facing * 1, hat_mid_y),
+            (hat_tip_x - facing * 2, hat_top_y),
+            (hat_tip_x + facing * 2, hat_top_y),
+            (hat_mid_r - facing * 1, hat_mid_y),
+        ],
+    )
+    pygame.draw.rect(
+        screen,
+        gold_col,
+        pygame.Rect(hat_tip_x - 2, hat_top_y - 2, 5, 2),
+        border_radius=1,
+    )
+    pygame.draw.polygon(
+        screen,
+        gold_light,
+        [
+            (hat_tip_x - 2, hat_top_y - 2),
+            (hat_tip_x, hat_top_y - 6),
+            (hat_tip_x + 2, hat_top_y - 2),
+        ],
+    )
+
+
 def _draw_eclipsor_wing(
     screen: pygame.Surface,
     shoulder_x: float,
@@ -740,6 +1094,8 @@ def draw_fighter_visual(
     atk_timer: float,
     cooldown: float,
     hit_flash: float,
+    scale: float = 1.0,
+    is_subdito: bool = False,
 ) -> None:
     sx = int(round(x - cam_x))
     sy = ground_y
@@ -759,7 +1115,19 @@ def draw_fighter_visual(
     hat_band_col = (255, 255, 255) if flash else (36, 92, 48)
     feather_col = (255, 255, 255) if flash else (226, 72, 64)
 
-    if kind == "ninja":
+    if is_subdito or kind in ("subdito", "minibon"):
+        draw_subdito_visual(
+            screen,
+            sx=sx,
+            sy=sy,
+            facing=facing,
+            walk_phase=walk_phase,
+            atk_timer=atk_timer,
+            cooldown=cooldown,
+            flash=flash,
+            scale=scale,
+        )
+    elif kind == "ninja":
         draw_shadowrath_visual(
             screen,
             sx=sx,
@@ -773,6 +1141,18 @@ def draw_fighter_visual(
         )
     elif kind == "juggerknight":
         draw_juggerknight_visual(
+            screen,
+            sx=sx,
+            sy=sy,
+            facing=facing,
+            team_color=team_color,
+            walk_phase=walk_phase,
+            atk_timer=atk_timer,
+            cooldown=cooldown,
+            flash=flash,
+        )
+    elif kind == "magikill":
+        draw_magikill_visual(
             screen,
             sx=sx,
             sy=sy,
@@ -1037,7 +1417,7 @@ def draw_fighter_visual(
     bar_w = 26
     bar_h = 4
     bx = sx - bar_w // 2
-    by = sy - 66
+    by = sy - 82 if kind == "magikill" else sy - 66
     pygame.draw.rect(
         screen, (20, 20, 24), (bx - 1, by - 1, bar_w + 2, bar_h + 2)
     )
@@ -1046,10 +1426,30 @@ def draw_fighter_visual(
         screen, body_col, (bx, by, int(round(bar_w * ratio)), bar_h)
     )
 
+    if kind == "magikill":
+        mana_h = 3
+        my = by + bar_h + 2
+        pygame.draw.rect(
+            screen, (20, 20, 24), (bx - 1, my - 1, bar_w + 2, mana_h + 2)
+        )
+        if cooldown > 0.0:
+            mana_ratio = 1.0 - max(0.0, min(1.0, atk_timer / cooldown))
+        else:
+            mana_ratio = 1.0
+        mana_col = (110, 225, 255) if mana_ratio >= 0.99 else (56, 152, 232)
+        pygame.draw.rect(
+            screen, mana_col, (bx, my, int(round(bar_w * mana_ratio)), mana_h)
+        )
+
     hp_txt = str(max(0, hp))
     hp_surf = font_small.render(hp_txt, True, body_col)
     hp_shadow = font_small.render(hp_txt, True, (16, 16, 20))
     tx = sx - hp_surf.get_width() // 2
-    ty = sy - 96 if kind == "ninja" else sy - 80
+    if kind == "magikill":
+        ty = by - hp_surf.get_height() - 2
+    elif kind == "ninja":
+        ty = sy - 96
+    else:
+        ty = sy - 80
     screen.blit(hp_shadow, (tx + 1, ty + 1))
     screen.blit(hp_surf, (tx, ty))
