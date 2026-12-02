@@ -69,6 +69,7 @@ MAGIKILL_DEFAULT_EXPLOSION_RADIUS_PX: float = 75.0
 MAGIKILL_MAX_EXPLOSION_TARGETS: int = 5
 MAGIKILL_EXPLOSION_STUN_DURATION: float = 3.0
 MAGIKILL_SUMMON_COOLDOWN: float = 8.0
+MAGIKILL_SUMMON_LEAD_PX: float = 16.0
 MINI_SWORD_STAT_MULT: float = 0.50
 MINI_SWORD_SPEED: float = 50.0
 MINI_SWORD_VISUAL_SCALE: float = 0.65
@@ -229,11 +230,22 @@ class Fighter:
         self.ground_y = ground_y
         self.idx = idx
         self.is_mini_sword = bool(is_mini_sword and kind == "sword")
+        cfg_subdito = bool(cfg.get("is_subdito", False))
         self.is_subdito = bool(
-            self.is_mini_sword or kind in ("subdito", "minibon")
+            self.is_mini_sword or cfg_subdito or kind in ("subdito", "minibon")
         )
-        self.visual_scale = (
-            MINI_SWORD_VISUAL_SCALE if self.is_mini_sword else 1.0
+        cfg_scale = cfg.get("visual_scale")
+        if self.is_mini_sword:
+            self.visual_scale = MINI_SWORD_VISUAL_SCALE
+        elif isinstance(cfg_scale, (int, float)):
+            self.visual_scale = float(cfg_scale)
+        else:
+            self.visual_scale = 1.0
+        self.advance_ahead_of_magikill = bool(
+            cfg.get("advance_ahead_of_magikill", self.is_subdito)
+        )
+        self.magikill_lead_px = float(
+            cfg.get("magikill_lead_px", MAGIKILL_SUMMON_LEAD_PX)
         )
         self.weight = str(cfg.get("weight", "ligero"))
         self.movement = str(cfg.get("movement", "terrestre"))
@@ -265,8 +277,16 @@ class Fighter:
         self.max_explosion_targets = int(
             cfg.get("max_explosion_targets", MAGIKILL_MAX_EXPLOSION_TARGETS)
         )
+        self.explosion_stun_duration = float(
+            cfg.get("explosion_stun_duration", MAGIKILL_EXPLOSION_STUN_DURATION)
+        )
         self.summon_cooldown = float(
             cfg.get("summon_cooldown", MAGIKILL_SUMMON_COOLDOWN)
+        )
+        self.summon_kind = str(cfg.get("summon_kind", "sword"))
+        self.summon_is_mini_sword = bool(cfg.get("summon_is_mini_sword", True))
+        self.summon_lead_px = float(
+            cfg.get("summon_lead_px", MAGIKILL_SUMMON_LEAD_PX)
         )
         # Empieza en 0.0 para invocar de inmediato apenas ve un enemigo si el cooldown lo permite
         self.summon_timer = 0.0
@@ -566,7 +586,7 @@ class Fighter:
         *,
         is_kamikaze: bool = False,
     ) -> None:
-        """La explosión no puede ser bloqueada ni esquivada; aturde 3s y usa el ciclo de inmunidad."""
+        """La explosión no puede ser bloqueada ni esquivada; aturde según configuración y usa el ciclo de inmunidad."""
         max_targets = max(1, self.max_explosion_targets)
         radius = max(0.0, self.explosion_radius)
         radius_sq = radius * radius
@@ -611,7 +631,7 @@ class Fighter:
             stun_applied = False
             if enemy.alive:
                 stun_applied = enemy.try_apply_stun(
-                    duration=MAGIKILL_EXPLOSION_STUN_DURATION,
+                    duration=self.explosion_stun_duration,
                     immunity_duration=enemy.stun_immunity_duration,
                 )
 
@@ -658,7 +678,7 @@ class Fighter:
         popups: list[DamagePopup],
         rng: random.Random,
     ) -> None:
-        """Invoca apenas ve un enemigo si el cooldown lo permite (recarga de 8s)."""
+        """Invoca apenas ve un enemigo si el cooldown lo permite (recarga según configuración)."""
         if self.kind != "magikill" or dt <= 0.0:
             return
 
@@ -671,23 +691,29 @@ class Fighter:
             return
 
         self.summon_timer = max(0.5, self.summon_cooldown)
-        spawn_dir = -1.0 if self.team == "A" else 1.0
+        spawn_dir = 1.0 if self.team == "A" else -1.0
         nearest = min(live_enemies, key=lambda e: abs(e.x - self.x))
         if abs(nearest.x - self.x) > 1.0:
             spawn_dir = 1.0 if nearest.x >= self.x else -1.0
 
+        lead_offset = max(0.0, self.summon_lead_px)
         spawn_x = max(
             60.0,
-            min(float(world_w - 60), self.x + spawn_dir * 18.0 + rng.uniform(-6.0, 6.0)),
+            min(
+                float(world_w - 60),
+                self.x + spawn_dir * max(18.0, lead_offset) + rng.uniform(-6.0, 6.0),
+            ),
         )
         next_idx = (max((f.idx for f in allies + enemies), default=self.idx) + 1)
+        summoned_kind = self.summon_kind if self.summon_kind in UNIT_STATS else "sword"
+        use_mini_sword = bool(self.summon_is_mini_sword and summoned_kind == "sword")
         mini_sword = Fighter(
-            "sword",
+            summoned_kind,
             self.team,
             spawn_x,
             self.ground_y,
             next_idx,
-            is_mini_sword=True,
+            is_mini_sword=use_mini_sword,
         )
         allies.append(mini_sword)
 
@@ -1426,7 +1452,11 @@ class Fighter:
         world_w: int,
     ) -> float:
         """Hace que el súbdito avance y se posicione por delante de los Magikill aliados."""
-        if not self._is_subdito_unit() or self.is_flying:
+        if (
+            not self._is_subdito_unit()
+            or not self.advance_ahead_of_magikill
+            or self.is_flying
+        ):
             return next_x
         magikills = [a for a in allies if a.alive and a._is_magikill_unit()]
         if not magikills:
@@ -1434,7 +1464,7 @@ class Fighter:
 
         min_x = 60.0
         max_x = float(world_w - 60)
-        lead_px = 16.0
+        lead_px = max(0.0, self.magikill_lead_px)
         if self.team == "A":
             front_mage_x = max(m.x for m in magikills)
             desired_x = min(max_x, front_mage_x + lead_px)

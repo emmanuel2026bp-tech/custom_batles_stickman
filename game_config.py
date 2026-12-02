@@ -221,7 +221,7 @@ UNIT_STATS: dict[str, dict[str, object]] = {
         "hp": 48,
         "atk": 4,
         "range": 38.0,
-        "speed": 50.0,
+        "speed": 60.0,
         "cooldown": 1.0,
         "arrow_block_chance": 0.0,
         "visual_scale": 0.65,
