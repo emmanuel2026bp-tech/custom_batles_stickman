@@ -61,13 +61,14 @@ JUGGER_CHARGE_CHANCE: float = 0.25
 JUGGER_CHARGE_SPEED_MULT: float = 2.0
 JUGGER_CHARGE_DAMAGE_MULT: float = 1.50
 JUGGER_CHARGE_STUN_DURATION: float = 2.0
-STUN_IMMUNITY_DURATION: float = 3.0
+STUN_IMMUNITY_DURATION: float = 2.0
 JUGGER_CHARGE_MAX_DURATION: float = 1.25
 JUGGER_CHARGE_ROLL_COOLDOWN: float = 15.0
 JUGGER_CHARGE_TRAIL_INTERVAL: float = 0.035
 MAGIKILL_DEFAULT_EXPLOSION_RADIUS_PX: float = 75.0
 MAGIKILL_MAX_EXPLOSION_TARGETS: int = 5
-MAGIKILL_EXPLOSION_STUN_DURATION: float = 3.0
+MAGIKILL_EXPLOSION_STUN_DURATION: float = 2.0
+MAGIKILL_DEATH_EXPLOSION_DAMAGE: int = 60
 MAGIKILL_SUMMON_COOLDOWN: float = 8.0
 MAGIKILL_SUMMON_LEAD_PX: float = 16.0
 MINI_SWORD_STAT_MULT: float = 0.50
@@ -229,16 +230,16 @@ class Fighter:
         self.vy = 0.0
         self.ground_y = ground_y
         self.idx = idx
-        self.is_mini_sword = bool(is_mini_sword and kind == "sword")
         cfg_subdito = bool(cfg.get("is_subdito", False))
-        self.is_subdito = bool(
-            self.is_mini_sword or cfg_subdito or kind in ("subdito", "minibon")
+        self.is_subdito = bool(cfg_subdito or kind in ("subdito", "minibon"))
+        self.is_mini_sword = bool(
+            is_mini_sword and kind == "minibon" and not self.is_subdito
         )
         cfg_scale = cfg.get("visual_scale")
-        if self.is_mini_sword:
-            self.visual_scale = MINI_SWORD_VISUAL_SCALE
-        elif isinstance(cfg_scale, (int, float)):
+        if isinstance(cfg_scale, (int, float)):
             self.visual_scale = float(cfg_scale)
+        elif self.is_mini_sword:
+            self.visual_scale = MINI_SWORD_VISUAL_SCALE
         else:
             self.visual_scale = 1.0
         self.advance_ahead_of_magikill = bool(
@@ -264,8 +265,8 @@ class Fighter:
             self.atk = max(1, int(round(base_atk * MINI_SWORD_STAT_MULT)))
             self.speed = MINI_SWORD_SPEED
         else:
-            self.max_hp = base_hp
-            self.atk = base_atk
+            self.max_hp = max(1, base_hp)
+            self.atk = max(1, base_atk)
             self.speed = base_speed
         self.hp = self.max_hp
         self.attack_range = float(cfg["range"])
@@ -280,15 +281,18 @@ class Fighter:
         self.explosion_stun_duration = float(
             cfg.get("explosion_stun_duration", MAGIKILL_EXPLOSION_STUN_DURATION)
         )
+        self.death_explosion_damage = int(
+            cfg.get("death_explosion_damage", MAGIKILL_DEATH_EXPLOSION_DAMAGE)
+        )
         self.summon_cooldown = float(
             cfg.get("summon_cooldown", MAGIKILL_SUMMON_COOLDOWN)
         )
-        self.summon_kind = str(cfg.get("summon_kind", "sword"))
-        self.summon_is_mini_sword = bool(cfg.get("summon_is_mini_sword", True))
+        self.summon_kind = str(cfg.get("summon_kind", "subdito"))
+        self.summon_is_mini_sword = bool(cfg.get("summon_is_mini_sword", False))
         self.summon_lead_px = float(
             cfg.get("summon_lead_px", MAGIKILL_SUMMON_LEAD_PX)
         )
-        # Empieza en 0.0 para invocar de inmediato apenas ve un enemigo si el cooldown lo permite
+        # Empieza en 0.0 para invocar de inmediato cuando el cooldown lo permite
         self.summon_timer = 0.0
         self.max_shurikens = NINJA_MAX_SHURIKENS if kind == "ninja" else 0
         self.shurikens_remaining = self.max_shurikens
@@ -304,7 +308,9 @@ class Fighter:
                 else 0.0,
             )
         )
-        self.leap_attack_chance = float(cfg.get("leap_attack_chance", 0.20))
+        self.leap_attack_chance = float(
+            cfg.get("leap_attack_chance", 0.20 if kind == "sword" else 0.0)
+        )
         self.leap_damage_mult = float(cfg.get("leap_damage_mult", 1.40))
         self.crit_chance = float(cfg.get("crit_chance", 0.0))
         self.crit_damage_mult = float(cfg.get("crit_damage_mult", 1.25))
@@ -336,10 +342,13 @@ class Fighter:
         self.ninja_dodge_chance = (
             self.arrow_block_chance if kind == "ninja" else 0.0
         )
-        self.color: tuple[int, int, int] = cfg["color"]
         self.team_color: tuple[int, int, int] = TEAM_COLORS.get(
             team, (255, 214, 54)
         )
+        if bool(cfg.get("team_colored", False)) and self._is_subdito_unit():
+            self.color: tuple[int, int, int] = self.team_color
+        else:
+            self.color: tuple[int, int, int] = cfg["color"]
         self.vs_mult: dict[str, float] = dict(cfg.get("vs_mult", {}))
         self.atk_timer = 0.0
         self.hit_flash = 0.0
@@ -397,7 +406,6 @@ class Fighter:
     def _is_subdito_unit(self) -> bool:
         return bool(
             self.is_subdito
-            or self.is_mini_sword
             or self.kind in ("subdito", "minibon")
         )
 
@@ -442,12 +450,14 @@ class Fighter:
         immunity_duration: float = STUN_IMMUNITY_DURATION,
     ) -> bool:
         """Inicia el ciclo de aturdimiento si no hay otro ciclo activo en curso."""
-        if not self.alive or self.in_stun_cycle or duration <= 0.0:
+        clean_duration = max(0.0, float(duration))
+        clean_immunity = max(0.0, float(immunity_duration))
+        if not self.alive or self.in_stun_cycle or clean_duration <= 0.0:
             return False
 
         self._stun_cycle_active = True
-        self.stun_timer = duration
-        self._pending_stun_immunity = max(0.0, immunity_duration)
+        self.stun_timer = clean_duration
+        self._pending_stun_immunity = clean_immunity
         self.stun_immunity_timer = 0.0
         self.is_charging = False
         self.charge_timer = 0.0
@@ -492,10 +502,23 @@ class Fighter:
     def try_global_block(
         self, attacker_kind: str, rng: random.Random
     ) -> bool:
+        if self.kind == "ninja":
+            return False
         _ = attacker_kind
         if self.kind != "juggerknight" or self.global_block_chance <= 0.0:
             return False
         return rng.random() < self.global_block_chance
+
+    def try_block_arrow_from_kind(
+        self, attacker_kind: str, rng: random.Random
+    ) -> bool:
+        if self.kind == "ninja":
+            return False
+        if self.try_global_block(attacker_kind, rng):
+            return True
+        if attacker_kind not in ("archidon", "eclipsor") or self.arrow_block_chance <= 0.0:
+            return False
+        return rng.random() < self.arrow_block_chance
 
     def spawn_charge_trail(
         self,
@@ -585,6 +608,7 @@ class Fighter:
         explosions: list[MagicExplosion] | None = None,
         *,
         is_kamikaze: bool = False,
+        base_damage_override: int | None = None,
     ) -> None:
         """La explosión no puede ser bloqueada ni esquivada; aturde según configuración y usa el ciclo de inmunidad."""
         max_targets = max(1, self.max_explosion_targets)
@@ -622,16 +646,29 @@ class Fighter:
             if len(explosions) > 120:
                 del explosions[: len(explosions) - 120]
 
+        stun_sec = max(0.0, float(self.explosion_stun_duration))
+
         for enemy in victims:
-            dmg = self.compute_damage_against(enemy, rng)
+            if base_damage_override is not None:
+                dmg = max(
+                    1,
+                    int(
+                        round(
+                            base_damage_override
+                            * self.vs_mult.get(enemy.kind, 1.0)
+                        )
+                    ),
+                )
+            else:
+                dmg = self.compute_damage_against(enemy, rng)
             dmg_taken = min(enemy.hp, dmg)
             enemy.hp = max(0, enemy.hp - dmg)
             enemy.hit_flash = 0.16
 
             stun_applied = False
-            if enemy.alive:
+            if enemy.alive and stun_sec > 0.0:
                 stun_applied = enemy.try_apply_stun(
-                    duration=self.explosion_stun_duration,
+                    duration=stun_sec,
                     immunity_duration=enemy.stun_immunity_duration,
                 )
 
@@ -678,12 +715,8 @@ class Fighter:
         popups: list[DamagePopup],
         rng: random.Random,
     ) -> None:
-        """Invoca apenas ve un enemigo si el cooldown lo permite (recarga según configuración)."""
+        """Invoca sin necesidad de tener enemigos en rango cuando el cooldown está listo."""
         if self.kind != "magikill" or dt <= 0.0:
-            return
-
-        live_enemies = [e for e in enemies if e.alive]
-        if not live_enemies:
             return
 
         self.summon_timer = max(0.0, self.summon_timer - dt)
@@ -692,9 +725,11 @@ class Fighter:
 
         self.summon_timer = max(0.5, self.summon_cooldown)
         spawn_dir = 1.0 if self.team == "A" else -1.0
-        nearest = min(live_enemies, key=lambda e: abs(e.x - self.x))
-        if abs(nearest.x - self.x) > 1.0:
-            spawn_dir = 1.0 if nearest.x >= self.x else -1.0
+        live_enemies = [e for e in enemies if e.alive]
+        if live_enemies:
+            nearest = min(live_enemies, key=lambda e: abs(e.x - self.x))
+            if abs(nearest.x - self.x) > 1.0:
+                spawn_dir = 1.0 if nearest.x >= self.x else -1.0
 
         lead_offset = max(0.0, self.summon_lead_px)
         spawn_x = max(
@@ -705,9 +740,20 @@ class Fighter:
             ),
         )
         next_idx = (max((f.idx for f in allies + enemies), default=self.idx) + 1)
-        summoned_kind = self.summon_kind if self.summon_kind in UNIT_STATS else "sword"
-        use_mini_sword = bool(self.summon_is_mini_sword and summoned_kind == "sword")
-        mini_sword = Fighter(
+        summoned_kind = (
+            self.summon_kind if self.summon_kind in UNIT_STATS else "subdito"
+        )
+        summoned_cfg = UNIT_STATS.get(summoned_kind, {})
+        summoned_is_subdito = bool(
+            summoned_cfg.get("is_subdito", False)
+            or summoned_kind in ("subdito", "minibon")
+        )
+        use_mini_sword = bool(
+            self.summon_is_mini_sword
+            and summoned_kind == "minibon"
+            and not summoned_is_subdito
+        )
+        subdito = Fighter(
             summoned_kind,
             self.team,
             spawn_x,
@@ -715,13 +761,13 @@ class Fighter:
             next_idx,
             is_mini_sword=use_mini_sword,
         )
-        allies.append(mini_sword)
+        allies.append(subdito)
 
         popups.append(
             DamagePopup(
                 spawn_x,
                 float(self.ground_y - 46.0),
-                "MINI ESPADA!",
+                "SÚBDITO!",
                 SUMMON_POPUP_COLOR,
                 vx=rng.uniform(-16.0, 16.0),
                 vy=-rng.uniform(70.0, 95.0),
@@ -772,7 +818,11 @@ class Fighter:
         self.last_attack_was_charge = False
         roll_rng = rng if rng is not None else random
 
-        if self.kind == "sword" and self.leap_attack_chance > 0.0:
+        if (
+            self.kind == "sword"
+            and not self._is_subdito_unit()
+            and self.leap_attack_chance > 0.0
+        ):
             if roll_rng.random() < self.leap_attack_chance:
                 leap_mult = self.leap_damage_mult
                 self.last_attack_was_leap = True
@@ -800,15 +850,6 @@ class Fighter:
                 )
             ),
         )
-
-    def try_block_arrow_from_kind(
-        self, attacker_kind: str, rng: random.Random
-    ) -> bool:
-        if self.try_global_block(attacker_kind, rng):
-            return True
-        if attacker_kind not in ("archidon", "eclipsor") or self.arrow_block_chance <= 0.0:
-            return False
-        return rng.random() < self.arrow_block_chance
 
     def _apply_jugger_knockback(
         self,
@@ -1048,7 +1089,7 @@ class Fighter:
                     wood_col,
                 )
             )
-        elif self.kind == "sword":
+        elif self.kind == "sword" and not self._is_subdito_unit():
             pieces.append(
                 LimbPiece(
                     "helmet",
@@ -1534,6 +1575,7 @@ class Fighter:
                     rng,
                     explosions=explosions,
                     is_kamikaze=True,
+                    base_damage_override=self.death_explosion_damage,
                 )
             if not self.death_splattered:
                 self.death_splattered = True
@@ -1560,16 +1602,16 @@ class Fighter:
 
         self._update_ninja_shuriken_ammo(dt)
 
+        if self.kind == "magikill":
+            self._update_magikill_summon(
+                dt, allies, enemies, world_w, popups, rng
+            )
+
         live_enemies = [e for e in enemies if e.alive]
         if not live_enemies:
             self.is_charging = False
             self.charge_trail_timer = 0.0
             return
-
-        if self.kind == "magikill":
-            self._update_magikill_summon(
-                dt, allies, live_enemies, world_w, popups, rng
-            )
 
         allow_shuriken = (
             self.kind == "ninja"

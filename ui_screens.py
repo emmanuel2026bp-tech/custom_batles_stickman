@@ -37,6 +37,10 @@ UNIT_ORDER: tuple[str, ...] = (
     "magikill",
 )
 
+_PRESET_BTN_H: int = 28
+_PRESET_GAP_X: int = 8
+_PRESET_GAP_Y: int = 6
+
 
 def _unit_pop_cost(kind: str) -> int:
     return int(UNIT_POP_COST.get(kind, 1))
@@ -139,6 +143,44 @@ def _resolve_preset_counts(
         for k in UNIT_ORDER:
             base_b[k] = max(0, int(c_b.get(k, 0)))
     return base_a, base_b, cap
+
+
+def _preset_grid_metrics(
+    view_rect: pygame.Rect,
+    total_items: int,
+) -> tuple[int, int, int, int, int]:
+    p_cols = 6 if view_rect.w >= 720 else 5
+    p_btn_w = max(60, (view_rect.w - _PRESET_GAP_X * (p_cols - 1)) // p_cols)
+    p_rows = math.ceil(max(0, total_items) / max(1, p_cols))
+    stride_y = _PRESET_BTN_H + _PRESET_GAP_Y
+    content_h = max(
+        0, p_rows * _PRESET_BTN_H + max(0, p_rows - 1) * _PRESET_GAP_Y
+    )
+    return p_cols, p_btn_w, _PRESET_BTN_H, _PRESET_GAP_X, stride_y if content_h > 0 else 0
+
+
+def _preset_total_height(view_rect: pygame.Rect, total_items: int) -> int:
+    if total_items <= 0:
+        return 0
+    p_cols = 6 if view_rect.w >= 720 else 5
+    p_rows = math.ceil(total_items / max(1, p_cols))
+    return p_rows * _PRESET_BTN_H + (p_rows - 1) * _PRESET_GAP_Y
+
+
+def _preset_thumb_rect(
+    track_rect: pygame.Rect,
+    view_h: int,
+    total_h: int,
+    scroll_y: int,
+) -> pygame.Rect | None:
+    if total_h <= view_h or view_h <= 0 or track_rect.h <= 0:
+        return None
+    max_sc = total_h - view_h
+    ratio = view_h / total_h
+    thumb_h = max(24, int(track_rect.h * ratio))
+    scroll_ratio = max(0.0, min(1.0, scroll_y / max_sc)) if max_sc > 0 else 0.0
+    thumb_y = track_rect.y + int((track_rect.h - thumb_h) * scroll_ratio)
+    return pygame.Rect(track_rect.x + 2, thumb_y, track_rect.w - 4, thumb_h)
 
 
 def run_start_menu(
@@ -314,6 +356,10 @@ def run_match_editor(
         }
 
     resize_ignore_timer = 0.0
+    preset_scroll_y = 0
+    dragging_preset_thumb = False
+    preset_drag_offset_y = 0
+    pending_ensure_preset: str | None = current_preset
 
     def _compute_match_mode() -> str:
         if is_random_mode:
@@ -336,13 +382,15 @@ def run_match_editor(
             snap_b,
         )
 
-    def apply_preset(key: str) -> None:
-        nonlocal current_preset, counts_a, counts_b, pop_cap, preset_base_a, preset_base_b, is_random_mode
+    def apply_preset(key: str, *, ensure_visible: bool = False) -> None:
+        nonlocal current_preset, counts_a, counts_b, pop_cap, preset_base_a, preset_base_b, is_random_mode, pending_ensure_preset
         current_preset = key
         is_random_mode = key == RANDOM_MATCHUP_KEY
         counts_a, counts_b, pop_cap = _resolve_preset_counts(key, rng)
         preset_base_a = {k: v for k, v in counts_a.items()}
         preset_base_b = {k: v for k, v in counts_b.items()}
+        if ensure_visible:
+            pending_ensure_preset = key
 
     def randomize_both_teams() -> None:
         nonlocal counts_a, counts_b, pop_cap, is_random_mode
@@ -387,8 +435,8 @@ def run_match_editor(
         col_w = (panel.w - 32 - col_gap) // 2
         col_top = top_bar_y + 42
         min_rows_h = len(UNIT_ORDER) * 25 + 38
-        avail_for_cards = max(min_rows_h, footer_y - col_top - 102)
-        col_h = max(min_rows_h, min(335, int(panel.h * 0.47), avail_for_cards))
+        avail_for_cards = max(min_rows_h, footer_y - col_top - 116)
+        col_h = max(min_rows_h, min(320, int(panel.h * 0.44), avail_for_cards))
 
         card_a = pygame.Rect(panel.x + 16, col_top, col_w, col_h)
         card_b = pygame.Rect(card_a.right + col_gap, col_top, col_w, col_h)
@@ -419,27 +467,66 @@ def run_match_editor(
             b_minus_btns[kind] = pygame.Rect(card_b.right - 104, ry, 26, btn_row_h)
             b_minus10_btns[kind] = pygame.Rect(card_b.right - 142, ry, 34, btn_row_h)
 
-        presets_label_y = card_a.bottom + 10
-        presets_grid_top = presets_label_y + 18
-        presets_grid_bottom = footer_y - 12
-        avail_grid_h = max(56, presets_grid_bottom - presets_grid_top)
-
-        p_cols = 6 if panel.w >= 760 else 5
-        p_rows = math.ceil(len(GLOBAL_FIGHT_PRESETS) / p_cols)
-        p_gap_x = 8
-        p_gap_y = 6 if avail_grid_h >= p_rows * 28 else 4
-        p_btn_h = max(
-            20, min(30, (avail_grid_h - p_gap_y * (p_rows - 1)) // p_rows)
+        presets_label_y = card_a.bottom + 8
+        presets_box_top = presets_label_y + 18
+        presets_box_h = max(72, footer_y - 10 - presets_box_top)
+        presets_box = pygame.Rect(
+            panel.x + 16, presets_box_top, panel.w - 32, presets_box_h
         )
-        p_btn_w = (panel.w - 32 - p_gap_x * (p_cols - 1)) // p_cols
+
+        scrollbar_w = 14
+        presets_view_rect = pygame.Rect(
+            presets_box.x + 6,
+            presets_box.y + 6,
+            max(80, presets_box.w - scrollbar_w - 14),
+            max(24, presets_box.h - 12),
+        )
+        presets_track_rect = pygame.Rect(
+            presets_box.right - scrollbar_w - 5,
+            presets_box.y + 6,
+            scrollbar_w,
+            max(24, presets_box.h - 12),
+        )
+
+        p_cols, p_btn_w, p_btn_h, p_gap_x, stride_y = _preset_grid_metrics(
+            presets_view_rect, len(GLOBAL_FIGHT_PRESETS)
+        )
+        p_total_h = _preset_total_height(
+            presets_view_rect, len(GLOBAL_FIGHT_PRESETS)
+        )
+        p_max_scroll = max(0, p_total_h - presets_view_rect.h)
+
+        if pending_ensure_preset is not None and p_max_scroll > 0 and stride_y > 0:
+            try:
+                p_idx = preset_keys.index(pending_ensure_preset)
+                row = p_idx // max(1, p_cols)
+                item_top = row * stride_y
+                item_bottom = item_top + p_btn_h
+                if item_top < preset_scroll_y:
+                    preset_scroll_y = item_top
+                elif item_bottom > preset_scroll_y + presets_view_rect.h:
+                    preset_scroll_y = item_bottom - presets_view_rect.h
+            except ValueError:
+                pass
+            pending_ensure_preset = None
+
+        preset_scroll_y = max(0, min(p_max_scroll, preset_scroll_y))
+        p_thumb_rect = _preset_thumb_rect(
+            presets_track_rect,
+            presets_view_rect.h,
+            p_total_h,
+            preset_scroll_y,
+        )
 
         preset_btns: list[tuple[pygame.Rect, str, str]] = []
         for idx, (pkey, plabel, _, _, _) in enumerate(GLOBAL_FIGHT_PRESETS):
-            r = idx // p_cols
-            c = idx % p_cols
-            bx = panel.x + 16 + c * (p_btn_w + p_gap_x)
-            by = presets_grid_top + r * (p_btn_h + p_gap_y)
-            preset_btns.append((pygame.Rect(bx, by, p_btn_w, p_btn_h), pkey, plabel))
+            r = idx // max(1, p_cols)
+            c = idx % max(1, p_cols)
+            bx = presets_view_rect.x + c * (p_btn_w + p_gap_x)
+            by = presets_view_rect.y + r * stride_y - preset_scroll_y
+            preset_btns.append(
+                (pygame.Rect(bx, by, p_btn_w, p_btn_h), pkey, plabel)
+            )
 
         pop_a = _team_pop(counts_a)
         pop_b = _team_pop(counts_b)
@@ -452,6 +539,24 @@ def run_match_editor(
             if event.type == pygame.VIDEORESIZE and resize_ignore_timer <= 0.0:
                 screen = pygame.display.get_surface() or screen
                 _sync_bg(screen, bg)
+            elif event.type == pygame.MOUSEWHEEL:
+                if presets_box.collidepoint(pygame.mouse.get_pos()) and p_max_scroll > 0:
+                    step = max(24, stride_y * 2)
+                    preset_scroll_y = max(
+                        0, min(p_max_scroll, preset_scroll_y - event.y * step)
+                    )
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                dragging_preset_thumb = False
+            elif event.type == pygame.MOUSEMOTION and dragging_preset_thumb:
+                if p_thumb_rect is not None and p_max_scroll > 0:
+                    usable_h = max(1, presets_track_rect.h - p_thumb_rect.h)
+                    raw_y = event.pos[1] - preset_drag_offset_y
+                    clamped_y = max(
+                        presets_track_rect.y,
+                        min(presets_track_rect.bottom - p_thumb_rect.h, raw_y),
+                    )
+                    ratio = (clamped_y - presets_track_rect.y) / usable_h
+                    preset_scroll_y = int(round(ratio * p_max_scroll))
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     return "start_menu"
@@ -459,14 +564,14 @@ def run_match_editor(
                     return _finish_selection()
                 if event.key == pygame.K_LEFT:
                     idx = (preset_keys.index(current_preset) - 1) % len(preset_keys)
-                    apply_preset(preset_keys[idx])
+                    apply_preset(preset_keys[idx], ensure_visible=True)
                     pop_a = _team_pop(counts_a)
                     pop_b = _team_pop(counts_b)
                     units_a = _team_units_count(counts_a)
                     units_b = _team_units_count(counts_b)
                 elif event.key == pygame.K_RIGHT:
                     idx = (preset_keys.index(current_preset) + 1) % len(preset_keys)
-                    apply_preset(preset_keys[idx])
+                    apply_preset(preset_keys[idx], ensure_visible=True)
                     pop_a = _team_pop(counts_a)
                     pop_b = _team_pop(counts_b)
                     units_a = _team_units_count(counts_a)
@@ -494,7 +599,7 @@ def run_match_editor(
                     idx = (preset_keys.index(current_preset) - 1) % len(
                         preset_keys
                     )
-                    apply_preset(preset_keys[idx])
+                    apply_preset(preset_keys[idx], ensure_visible=True)
                     pop_a = _team_pop(counts_a)
                     pop_b = _team_pop(counts_b)
                     units_a = _team_units_count(counts_a)
@@ -503,7 +608,7 @@ def run_match_editor(
                     idx = (preset_keys.index(current_preset) + 1) % len(
                         preset_keys
                     )
-                    apply_preset(preset_keys[idx])
+                    apply_preset(preset_keys[idx], ensure_visible=True)
                     pop_a = _team_pop(counts_a)
                     pop_b = _team_pop(counts_b)
                     units_a = _team_units_count(counts_a)
@@ -524,6 +629,19 @@ def run_match_editor(
                     return "start_menu"
                 elif play_btn.collidepoint(pos):
                     return _finish_selection()
+                elif p_thumb_rect is not None and p_thumb_rect.collidepoint(pos):
+                    dragging_preset_thumb = True
+                    preset_drag_offset_y = pos[1] - p_thumb_rect.y
+                elif presets_track_rect.collidepoint(pos) and p_max_scroll > 0:
+                    rel_y = max(
+                        0.0,
+                        min(
+                            1.0,
+                            (pos[1] - presets_track_rect.y)
+                            / max(1, presets_track_rect.h),
+                        ),
+                    )
+                    preset_scroll_y = int(round(rel_y * p_max_scroll))
                 else:
                     handled = False
                     for kind in UNIT_ORDER:
@@ -584,10 +702,10 @@ def run_match_editor(
                             units_b = _team_units_count(counts_b)
                             handled = True
                             break
-                    if not handled:
+                    if not handled and presets_view_rect.collidepoint(pos):
                         for rect_p, pkey, _ in preset_btns:
-                            if rect_p.collidepoint(pos):
-                                apply_preset(pkey)
+                            if rect_p.colliderect(presets_view_rect) and rect_p.collidepoint(pos):
+                                apply_preset(pkey, ensure_visible=False)
                                 pop_a = _team_pop(counts_a)
                                 pop_b = _team_pop(counts_b)
                                 units_a = _team_units_count(counts_a)
@@ -764,9 +882,21 @@ def run_match_editor(
                     ),
                 )
 
+        pygame.draw.rect(screen, (24, 27, 37), presets_box, border_radius=7)
+        pygame.draw.rect(
+            screen, (72, 80, 102), presets_box, width=1, border_radius=7
+        )
+
+        prev_clip = screen.get_clip()
+        screen.set_clip(presets_view_rect)
         for rect_p, pkey, plabel in preset_btns:
+            if rect_p.bottom < presets_view_rect.y or rect_p.y > presets_view_rect.bottom:
+                continue
             selected = pkey == current_preset and mode_preview == "preset"
-            hovered = rect_p.collidepoint(mouse_pos)
+            hovered = (
+                rect_p.collidepoint(mouse_pos)
+                and presets_view_rect.collidepoint(mouse_pos)
+            )
             if selected:
                 fill_c = (78, 114, 168)
                 border_c = (248, 224, 132)
@@ -790,6 +920,27 @@ def run_match_editor(
                     rect_p.centerx - p_t.get_width() // 2,
                     rect_p.centery - p_t.get_height() // 2,
                 ),
+            )
+        screen.set_clip(prev_clip)
+
+        pygame.draw.rect(
+            screen, (16, 19, 26), presets_track_rect, border_radius=5
+        )
+        pygame.draw.rect(
+            screen, (52, 58, 74), presets_track_rect, width=1, border_radius=5
+        )
+        if p_thumb_rect is not None:
+            thumb_col = (
+                (138, 154, 184)
+                if dragging_preset_thumb
+                else (
+                    (116, 130, 158)
+                    if p_thumb_rect.collidepoint(mouse_pos)
+                    else (86, 98, 122)
+                )
+            )
+            pygame.draw.rect(
+                screen, thumb_col, p_thumb_rect, border_radius=4
             )
 
         sm_col = (
@@ -825,7 +976,7 @@ def run_match_editor(
         )
 
         hint = font_small.render(
-            "Edición libre sin límites • Izq/Der: preset • Enter: iniciar • ESC: inicio",
+            "Edición libre sin límites • Izq/Der: preset • Rueda/Barra: scroll • Enter: iniciar • ESC: inicio",
             True,
             (190, 194, 208),
         )

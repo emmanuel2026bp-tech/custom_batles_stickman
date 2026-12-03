@@ -12,7 +12,7 @@ UNIT_POP_COST: dict[str, int] = {
     "ninja": 4,
     "eclipsor": 4,
     "juggerknight": 5,
-    "magikill": 8,
+    "magikill": 6,
 }
 
 RANDOM_MATCHUP_KEY = "batalla_random"
