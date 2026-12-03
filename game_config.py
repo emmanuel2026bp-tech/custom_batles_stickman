@@ -24,7 +24,7 @@ TEAM_COLORS: dict[str, tuple[int, int, int]] = {
 }
 
 # Estadísticas base y multiplicadores de daño por tipo de unidad
-# Referencia de población: sword = 1, archidon = 2, lanzatonio = 3, ninja (Shadowrath) = 4, eclipsor = 4, juggerknight = 5, magikill = 6, subdito = 0 (invocado)
+# Referencia de población: sword = 1, archidon = 2, lanzatonio = 3, ninja (Shadowrath) = 4, eclipsor = 4, juggerknight = 5, magikill = 6, giant = 10, subdito = 0 (invocado)
 UNIT_STATS: dict[str, dict[str, object]] = {
     "sword": {
         "label": "Sword",
@@ -170,7 +170,7 @@ UNIT_STATS: dict[str, dict[str, object]] = {
         "charge_speed_mult": 2.0,
         "charge_damage_mult": 1.50,
         "charge_stun_duration": 2.0,
-        "stun_immunity_duration": 2.0,
+        "stun_immunity_duration": 1.0,
         "color": (56, 62, 78),
         "vs_mult": {
             "sword": 1.0,
@@ -194,7 +194,9 @@ UNIT_STATS: dict[str, dict[str, object]] = {
         "speed": 50.0,
         "cooldown": 4.0,
         "arrow_block_chance": 0.0,
+        "knockback": 55.0,
         "explosion_radius": 75.0,
+        "explosion_knockback": 65.0,
         "max_explosion_targets": 5,
         "explosion_stun_duration": 2.0,
         "death_explosion_damage": 60,
@@ -241,6 +243,40 @@ UNIT_STATS: dict[str, dict[str, object]] = {
             "juggerknight": 13.0 / 8.0,
             "magikill": 1.0,
             "subdito": 1.0,
+        },
+    },
+    "giant": {
+        "label": "Gigante",
+        "weight": "pesado",
+        "movement": "terrestre",
+        "role": "cuerpo_a_cuerpo",
+        "pop": 10,
+        "hp": 1000,
+        "atk": 45,
+        "range": 120.0,
+        "speed": 40.0,
+        "cooldown": 3.0,
+        "arrow_block_chance": 0.0,
+        "leap_attack_chance": 0.0,
+        "visual_scale": 1.55,
+        "aoe_max_targets": 4,
+        "aoe_radius": 78.0,
+        "aoe_knockback": 65.0,
+        "hit_stun_duration": 1.35,
+        "knockback": 60.0,
+        "knockback_immune": True,
+        "stun_immune": True,
+        "color": (32, 34, 42),
+        "vs_mult": {
+            "sword": 1.15,
+            "archidon": 1.25,
+            "lanzatonio": 1.0,
+            "ninja": 1.10,
+            "eclipsor": 1.0,
+            "juggerknight": 0.90,
+            "magikill": 1.20,
+            "subdito": 1.35,
+            "giant": 1.0,
         },
     },
 }
@@ -582,3 +618,4 @@ GLOBAL_FIGHT_PRESETS: tuple[
         100,
     ),
 )
+

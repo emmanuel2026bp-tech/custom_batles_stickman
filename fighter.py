@@ -11,15 +11,19 @@ from combat_effects import (
     BloodPuddle,
     ChargeTrail,
     DamagePopup,
+    GiantSlamEffect,
     ImpactDust,
     LimbPiece,
+    LooseEarthParticle,
     MagicExplosion,
     ShurikenProjectile,
     SplatterParticle,
+    spawn_giant_slam_effects,
 )
 from game_config import TEAM_COLORS, UNIT_STATS
 from sound_effects import (
     play_crit_hit_sound,
+    play_giant_slam_sound,
     play_jugger_hit_sound,
     play_leap_attack_sound,
     play_magikill_explosion_sound,
@@ -61,11 +65,26 @@ JUGGER_CHARGE_CHANCE: float = 0.25
 JUGGER_CHARGE_SPEED_MULT: float = 2.0
 JUGGER_CHARGE_DAMAGE_MULT: float = 1.50
 JUGGER_CHARGE_STUN_DURATION: float = 2.0
-STUN_IMMUNITY_DURATION: float = 2.0
+STUN_IMMUNITY_DURATION: float = 1.0
 JUGGER_CHARGE_MAX_DURATION: float = 1.25
 JUGGER_CHARGE_ROLL_COOLDOWN: float = 15.0
 JUGGER_CHARGE_TRAIL_INTERVAL: float = 0.035
+GIANT_DEFAULT_POP_COST: int = 10
+GIANT_DEFAULT_ATK: int = 35
+GIANT_DEFAULT_HEAVY_ATK: int = 60
+GIANT_DEFAULT_RANGE_PX: float = 60.0
+GIANT_DEFAULT_SPEED_PX: float = 26.0
+GIANT_DEFAULT_COOLDOWN: float = 2.4
+GIANT_DEFAULT_VISUAL_SCALE: float = 1.55
+GIANT_DEFAULT_AOE_MAX_TARGETS: int = 4
+GIANT_DEFAULT_AOE_RADIUS_PX: float = 78.0
+GIANT_DEFAULT_HIT_STUN_DURATION: float = 3.0
+GIANT_DEFAULT_KNOCKBACK_PX: float = 120.0
+GIANT_DEFAULT_AOE_KNOCKBACK_PX: float = 120.0
+GIANT_BODY_GAP_PX: float = 24.0
+MAGIKILL_DEFAULT_KNOCKBACK_PX: float = 55.0
 MAGIKILL_DEFAULT_EXPLOSION_RADIUS_PX: float = 75.0
+MAGIKILL_DEFAULT_EXPLOSION_KNOCKBACK_PX: float = 65.0
 MAGIKILL_MAX_EXPLOSION_TARGETS: int = 5
 MAGIKILL_EXPLOSION_STUN_DURATION: float = 2.0
 MAGIKILL_DEATH_EXPLOSION_DAMAGE: int = 60
@@ -226,6 +245,7 @@ class Fighter:
         self.kind = kind
         self.team = team
         self.x = x
+        self._last_safe_x = x
         self.vx = 0.0
         self.vy = 0.0
         self.ground_y = ground_y
@@ -235,20 +255,24 @@ class Fighter:
         self.is_mini_sword = bool(
             is_mini_sword and kind == "minibon" and not self.is_subdito
         )
+        default_scale = (
+            GIANT_DEFAULT_VISUAL_SCALE
+            if kind == "giant"
+            else (MINI_SWORD_VISUAL_SCALE if self.is_mini_sword else 1.0)
+        )
         cfg_scale = cfg.get("visual_scale")
         if isinstance(cfg_scale, (int, float)):
             self.visual_scale = float(cfg_scale)
-        elif self.is_mini_sword:
-            self.visual_scale = MINI_SWORD_VISUAL_SCALE
         else:
-            self.visual_scale = 1.0
+            self.visual_scale = default_scale
         self.advance_ahead_of_magikill = bool(
             cfg.get("advance_ahead_of_magikill", self.is_subdito)
         )
         self.magikill_lead_px = float(
             cfg.get("magikill_lead_px", MAGIKILL_SUMMON_LEAD_PX)
         )
-        self.weight = str(cfg.get("weight", "ligero"))
+        default_weight = "pesado" if kind == "giant" else "ligero"
+        self.weight = str(cfg.get("weight", default_weight))
         self.movement = str(cfg.get("movement", "terrestre"))
         self.role = str(
             cfg.get(
@@ -256,10 +280,20 @@ class Fighter:
                 "distancia" if kind in ("archidon", "eclipsor") else "cuerpo_a_cuerpo",
             )
         )
-        self.pop = int(cfg.get("pop", 1))
+        default_pop = GIANT_DEFAULT_POP_COST if kind == "giant" else 1
+        self.pop = int(cfg.get("pop", default_pop))
         base_hp = int(cfg["hp"])
-        base_atk = int(cfg["atk"])
-        base_speed = float(cfg["speed"])
+        base_atk = (
+            GIANT_DEFAULT_ATK
+            if kind == "giant"
+            else int(cfg["atk"])
+        )
+        default_speed = (
+            GIANT_DEFAULT_SPEED_PX
+            if kind == "giant"
+            else (MINI_SWORD_SPEED if self.is_mini_sword else 60.0)
+        )
+        base_speed = float(cfg.get("speed", default_speed))
         if self.is_mini_sword:
             self.max_hp = max(1, int(round(base_hp * MINI_SWORD_STAT_MULT)))
             self.atk = max(1, int(round(base_atk * MINI_SWORD_STAT_MULT)))
@@ -269,11 +303,32 @@ class Fighter:
             self.atk = max(1, base_atk)
             self.speed = base_speed
         self.hp = self.max_hp
-        self.attack_range = float(cfg["range"])
+        default_range = GIANT_DEFAULT_RANGE_PX if kind == "giant" else 20.0
+        self.attack_range = float(cfg.get("range", default_range))
         self.ranged_range = float(cfg.get("ranged_range", 0.0))
         self.shuriken_damage_mult = float(cfg.get("shuriken_damage_mult", 0.50))
+        self.aoe_max_targets = int(
+            cfg.get("aoe_max_targets", GIANT_DEFAULT_AOE_MAX_TARGETS)
+        )
+        self.aoe_radius = float(
+            cfg.get("aoe_radius", GIANT_DEFAULT_AOE_RADIUS_PX)
+        )
+        self.aoe_knockback = float(
+            cfg.get("aoe_knockback", GIANT_DEFAULT_AOE_KNOCKBACK_PX)
+        )
+        self.hit_stun_duration = (
+            GIANT_DEFAULT_HIT_STUN_DURATION
+            if kind == "giant"
+            else float(cfg.get("hit_stun_duration", GIANT_DEFAULT_HIT_STUN_DURATION))
+        )
         self.explosion_radius = float(
             cfg.get("explosion_radius", MAGIKILL_DEFAULT_EXPLOSION_RADIUS_PX)
+        )
+        self.explosion_knockback = float(
+            cfg.get(
+                "explosion_knockback",
+                MAGIKILL_DEFAULT_EXPLOSION_KNOCKBACK_PX,
+            )
         )
         self.max_explosion_targets = int(
             cfg.get("max_explosion_targets", MAGIKILL_MAX_EXPLOSION_TARGETS)
@@ -298,7 +353,8 @@ class Fighter:
         self.shurikens_remaining = self.max_shurikens
         self.shuriken_reload_duration = NINJA_SHURIKEN_RELOAD_SECONDS
         self.shuriken_reload_timer = 0.0
-        self.cooldown = float(cfg["cooldown"])
+        default_cd = GIANT_DEFAULT_COOLDOWN if kind == "giant" else 1.0
+        self.cooldown = float(cfg.get("cooldown", default_cd))
         self.arrow_block_chance = float(cfg.get("arrow_block_chance", 0.0))
         self.global_block_chance = float(
             cfg.get(
@@ -314,7 +370,17 @@ class Fighter:
         self.leap_damage_mult = float(cfg.get("leap_damage_mult", 1.40))
         self.crit_chance = float(cfg.get("crit_chance", 0.0))
         self.crit_damage_mult = float(cfg.get("crit_damage_mult", 1.25))
-        self.knockback = float(cfg.get("knockback", JUGGER_KNOCKBACK_PX))
+        if kind == "giant":
+            default_kb = GIANT_DEFAULT_KNOCKBACK_PX
+        elif kind == "magikill":
+            default_kb = MAGIKILL_DEFAULT_KNOCKBACK_PX
+        else:
+            default_kb = JUGGER_KNOCKBACK_PX
+        self.knockback = float(cfg.get("knockback", default_kb))
+        self.knockback_immune = bool(
+            cfg.get("knockback_immune", kind == "giant")
+        )
+        self.stun_immune = bool(cfg.get("stun_immune", kind == "giant"))
         self.charge_knockback = float(
             cfg.get("charge_knockback", JUGGER_CHARGE_KNOCKBACK_PX)
         )
@@ -350,6 +416,10 @@ class Fighter:
         else:
             self.color: tuple[int, int, int] = cfg["color"]
         self.vs_mult: dict[str, float] = dict(cfg.get("vs_mult", {}))
+        if kind == "giant":
+            self.vs_mult["pesado"] = GIANT_DEFAULT_HEAVY_ATK / float(
+                max(1, self.atk)
+            )
         self.atk_timer = 0.0
         self.hit_flash = 0.0
         self.walk_phase = float(idx) * 0.7
@@ -389,14 +459,16 @@ class Fighter:
 
     @property
     def is_stunned(self) -> bool:
-        return self.stun_timer > 0.0
+        return self.stun_timer > 0.0 and not self.stun_immune
 
     @property
     def is_stun_immune(self) -> bool:
-        return self.stun_immunity_timer > 0.0
+        return self.stun_immune or self.stun_immunity_timer > 0.0
 
     @property
     def in_stun_cycle(self) -> bool:
+        if self.stun_immune:
+            return False
         return (
             self._stun_cycle_active
             or self.is_stunned
@@ -449,10 +521,12 @@ class Fighter:
         duration: float = JUGGER_CHARGE_STUN_DURATION,
         immunity_duration: float = STUN_IMMUNITY_DURATION,
     ) -> bool:
-        """Inicia el ciclo de aturdimiento si no hay otro ciclo activo en curso."""
+        """Inicia el ciclo de aturdimiento si la unidad no es inmune y no hay otro ciclo activo."""
+        if self.stun_immune or not self.alive:
+            return False
         clean_duration = max(0.0, float(duration))
         clean_immunity = max(0.0, float(immunity_duration))
-        if not self.alive or self.in_stun_cycle or clean_duration <= 0.0:
+        if self.in_stun_cycle or clean_duration <= 0.0:
             return False
 
         self._stun_cycle_active = True
@@ -468,6 +542,13 @@ class Fighter:
 
     def update_stun_cycle(self, dt: float) -> None:
         """Avanza el aturdimiento y luego la inmunidad sin reinicios."""
+        if self.stun_immune:
+            self.stun_timer = 0.0
+            self.stun_immunity_timer = 0.0
+            self._stun_cycle_active = False
+            self._pending_stun_immunity = 0.0
+            return
+
         if self.stun_timer > 0.0:
             self.stun_timer = max(0.0, self.stun_timer - dt)
             if self.stun_timer == 0.0:
@@ -485,6 +566,42 @@ class Fighter:
             return
 
         self._stun_cycle_active = False
+
+    def _apply_knockback_to_target(
+        self,
+        target: "Fighter",
+        push_dir: float,
+        base_knockback: float,
+        world_w: int,
+        *,
+        heavy_scale: float = JUGGER_HEAVY_TARGET_MULT,
+        blockers: list["Fighter"] | None = None,
+    ) -> None:
+        """Empuja horizontalmente hacia atrás a un objetivo terrestre no inmune dentro de los límites de la arena."""
+        if (
+            not target.alive
+            or target.is_flying
+            or target.knockback_immune
+            or base_knockback <= 0.0
+        ):
+            return
+        dir_sign = 1.0 if push_dir >= 0.0 else -1.0
+        weight_mult = (
+            heavy_scale
+            if UNIT_STATS.get(target.kind, {}).get("weight") == "pesado"
+            else 1.0
+        )
+        delta_x = dir_sign * base_knockback * weight_mult
+        prev_target_x = target.x
+        target.x = max(60.0, min(float(world_w - 60), target.x + delta_x))
+        if blockers:
+            for blocker in blockers:
+                if not blocker.alive or blocker.kind != "giant":
+                    continue
+                if prev_target_x <= blocker.x and target.x > blocker.x - GIANT_BODY_GAP_PX:
+                    target.x = max(60.0, blocker.x - GIANT_BODY_GAP_PX)
+                elif prev_target_x >= blocker.x and target.x < blocker.x + GIANT_BODY_GAP_PX:
+                    target.x = min(float(world_w - 60), blocker.x + GIANT_BODY_GAP_PX)
 
     def notify_death_sound(self) -> None:
         if not self.death_sound_played:
@@ -567,6 +684,132 @@ class Fighter:
         if len(dust_list) > 300:
             del dust_list[: len(dust_list) - 300]
 
+    def _perform_giant_area_slam(
+        self,
+        primary_target: "Fighter",
+        live_enemies: list["Fighter"],
+        direction: float,
+        world_w: int,
+        particles: list[SplatterParticle],
+        stains: list[BloodPuddle],
+        pieces: list[LimbPiece],
+        popups: list[DamagePopup],
+        dust: list[ImpactDust] | None,
+        rng: random.Random,
+        earth_particles: list[LooseEarthParticle] | None = None,
+        slam_effects: list[GiantSlamEffect] | None = None,
+    ) -> None:
+        """Golpea al objetivo principal y hasta (aoe_max_targets - 1) enemigos cercanos con empuje hacia atrás y aturdimiento."""
+        max_targets = max(1, self.aoe_max_targets)
+        radius_sq = max(0.0, self.aoe_radius) ** 2
+        impact_x = primary_target.x
+
+        candidates: list[tuple[float, "Fighter"]] = []
+        for enemy in live_enemies:
+            if enemy is primary_target or not enemy.alive:
+                continue
+            dx = enemy.x - impact_x
+            dist_sq = dx * dx
+            if dist_sq <= radius_sq:
+                candidates.append((dist_sq, enemy))
+
+        candidates.sort(key=lambda item: item[0])
+        victims = [primary_target] + [e for _, e in candidates[: max_targets - 1]]
+
+        self._play_attack_sound()
+        spawn_giant_slam_effects(
+            impact_x,
+            primary_target.ground_y,
+            direction,
+            self.aoe_radius,
+            earth_particles,
+            dust,
+            slam_effects,
+            rng,
+            accent_color=CHARGE_POPUP_COLOR,
+        )
+
+        for enemy in victims:
+            if not enemy.alive:
+                continue
+            if enemy.try_global_block(self.kind, rng):
+                play_shield_block_sound()
+                enemy.hit_flash = 0.08
+                alt_offset = ECLIPSO_FLIGHT_ALTITUDE_PX if enemy.is_flying else 0.0
+                popups.append(
+                    DamagePopup(
+                        enemy.x + rng.uniform(-5.0, 5.0),
+                        float(enemy.ground_y - alt_offset - 46.0),
+                        "BLOQUEO!",
+                        BLOCK_POPUP_COLOR,
+                        vx=rng.uniform(-24.0, 24.0),
+                        vy=-rng.uniform(75.0, 105.0),
+                    )
+                )
+                continue
+
+            dmg = self.compute_damage_against(enemy, rng)
+            dmg_taken = min(enemy.hp, dmg)
+            enemy.hp = max(0, enemy.hp - dmg)
+            enemy.hit_flash = 0.16
+
+            kb_force = (
+                self.knockback
+                if enemy is primary_target
+                else max(self.knockback, self.aoe_knockback)
+            )
+            rel_x = enemy.x - self.x
+            if abs(rel_x) > 0.5:
+                kb_dir = 1.0 if rel_x > 0.0 else -1.0
+            else:
+                kb_dir = -direction if abs(direction) > 0.0 else 1.0
+            self._apply_knockback_to_target(
+                enemy,
+                kb_dir,
+                kb_force,
+                world_w,
+                blockers=[self],
+            )
+
+            stun_applied = False
+            if enemy.alive and self.hit_stun_duration > 0.0:
+                stun_applied = enemy.try_apply_stun(
+                    duration=self.hit_stun_duration,
+                    immunity_duration=enemy.stun_immunity_duration,
+                )
+
+            alt_offset = ECLIPSO_FLIGHT_ALTITUDE_PX if enemy.is_flying else 0.0
+            popups.append(
+                DamagePopup(
+                    enemy.x + rng.uniform(-6.0, 6.0),
+                    float(enemy.ground_y - alt_offset - 46.0),
+                    f"GARROTE -{dmg_taken}!",
+                    CHARGE_POPUP_COLOR,
+                    vx=rng.uniform(-35.0, 35.0),
+                    vy=-rng.uniform(80.0, 125.0),
+                    is_crit=True,
+                )
+            )
+            if stun_applied:
+                popups.append(
+                    DamagePopup(
+                        enemy.x + rng.uniform(-5.0, 5.0),
+                        float(enemy.ground_y - alt_offset - 60.0),
+                        "ATURDIDO!",
+                        STUN_POPUP_COLOR,
+                        vx=rng.uniform(-18.0, 18.0),
+                        vy=-rng.uniform(65.0, 90.0),
+                    )
+                )
+
+            died = not enemy.alive
+            if died:
+                enemy.notify_death_sound()
+            enemy.spawn_splatter(particles, stains, rng, heavy=died)
+            if died and not enemy.death_splattered:
+                enemy.death_splattered = True
+                enemy.spawn_dismantle_pieces(pieces, rng)
+
     def spawn_magikill_explosion_dust(
         self,
         dust_list: list[ImpactDust] | None,
@@ -607,10 +850,11 @@ class Fighter:
         rng: random.Random,
         explosions: list[MagicExplosion] | None = None,
         *,
+        world_w: int = 2400,
         is_kamikaze: bool = False,
         base_damage_override: int | None = None,
     ) -> None:
-        """La explosión no puede ser bloqueada ni esquivada; aturde según configuración y usa el ciclo de inmunidad."""
+        """La explosión no puede ser bloqueada ni esquivada; aplica empuje hacia atrás y aturdimiento."""
         max_targets = max(1, self.max_explosion_targets)
         radius = max(0.0, self.explosion_radius)
         radius_sq = radius * radius
@@ -647,6 +891,7 @@ class Fighter:
                 del explosions[: len(explosions) - 120]
 
         stun_sec = max(0.0, float(self.explosion_stun_duration))
+        fallback_dir = 1.0 if self.team == "A" else -1.0
 
         for enemy in victims:
             if base_damage_override is not None:
@@ -664,6 +909,20 @@ class Fighter:
             dmg_taken = min(enemy.hp, dmg)
             enemy.hp = max(0, enemy.hp - dmg)
             enemy.hit_flash = 0.16
+
+            rel_x = enemy.x - center_x
+            if abs(rel_x) > 0.5:
+                kb_dir = 1.0 if rel_x > 0.0 else -1.0
+            else:
+                kb_dir = -fallback_dir
+            kb_force = max(self.knockback, self.explosion_knockback)
+            self._apply_knockback_to_target(
+                enemy,
+                kb_dir,
+                kb_force,
+                world_w,
+                blockers=live_enemies,
+            )
 
             stun_applied = False
             if enemy.alive and stun_sec > 0.0:
@@ -810,6 +1069,11 @@ class Fighter:
         damage_mult: float = 1.0,
     ) -> int:
         mult = self.vs_mult.get(target.kind, 1.0)
+        if self.kind == "giant" and target.weight == "pesado":
+            mult = max(
+                mult,
+                GIANT_DEFAULT_HEAVY_ATK / float(max(1, self.atk)),
+            )
         leap_mult = 1.0
         crit_mult = 1.0
         charge_mult = 1.0
@@ -858,22 +1122,21 @@ class Fighter:
         world_w: int,
         is_crit: bool = False,
         is_charge: bool = False,
+        blockers: list["Fighter"] | None = None,
     ) -> None:
         if (
             self.kind != "juggerknight"
             or not target.alive
             or target.is_stunned
             or target.is_flying
+            or target.knockback_immune
         ):
             return
         base_kb = self.charge_knockback if is_charge else self.knockback
         kb = base_kb * (self.crit_knockback_mult if is_crit else 1.0)
-        target_cfg = UNIT_STATS.get(target.kind, {})
-        if target_cfg.get("weight") == "pesado":
-            kb *= JUGGER_HEAVY_TARGET_MULT
-        min_x = 60.0
-        max_x = float(world_w - 60)
-        target.x = max(min_x, min(max_x, target.x + push_dir * kb))
+        self._apply_knockback_to_target(
+            target, push_dir, kb, world_w, blockers=blockers
+        )
 
     def _prevent_enemy_pass_through(
         self,
@@ -881,7 +1144,7 @@ class Fighter:
         enemies: list["Fighter"],
     ) -> float:
         """Evita cruzar al otro lado de enemigos vivos al avanzar."""
-        if self.is_flying:
+        if self.is_flying and self.kind != "giant":
             return next_x
         dx = next_x - self.x
         if abs(dx) <= 1e-6:
@@ -891,18 +1154,22 @@ class Fighter:
         clamped_x = next_x
 
         for enemy in enemies:
-            if not enemy.alive or enemy.is_flying:
+            if not enemy.alive:
                 continue
+            involves_giant = self.kind == "giant" or enemy.kind == "giant"
+            if enemy.is_flying and not involves_giant:
+                continue
+            gap = GIANT_BODY_GAP_PX if involves_giant else MIN_ENEMY_GAP_PX
             if moving_right:
-                if self.x <= enemy.x + MIN_ENEMY_GAP_PX:
-                    max_allowed_x = enemy.x - MIN_ENEMY_GAP_PX
+                if self.x <= enemy.x + gap:
+                    max_allowed_x = enemy.x - gap
                     if max_allowed_x >= self.x:
                         clamped_x = min(clamped_x, max_allowed_x)
                     else:
                         clamped_x = min(clamped_x, self.x)
             else:
-                if self.x >= enemy.x - MIN_ENEMY_GAP_PX:
-                    min_allowed_x = enemy.x + MIN_ENEMY_GAP_PX
+                if self.x >= enemy.x - gap:
+                    min_allowed_x = enemy.x + gap
                     if min_allowed_x <= self.x:
                         clamped_x = max(clamped_x, min_allowed_x)
                     else:
@@ -917,19 +1184,51 @@ class Fighter:
         world_w: int,
     ) -> None:
         """Separa suavemente si dos enemigos quedaron demasiado pegados o cruzados."""
-        if self.is_flying:
+        if self.is_flying and self.kind != "giant":
+            return
+        if self.knockback_immune:
             return
         for enemy in enemies:
-            if not enemy.alive or enemy.is_flying:
+            if not enemy.alive:
                 continue
+            involves_giant = self.kind == "giant" or enemy.kind == "giant"
+            if enemy.is_flying and not involves_giant:
+                continue
+            gap = GIANT_BODY_GAP_PX if involves_giant else MIN_ENEMY_GAP_PX
             diff = self.x - enemy.x
             adiff = abs(diff)
-            if adiff < MIN_ENEMY_GAP_PX:
+            if adiff < gap:
                 push_sign = 1.0 if diff >= 0.0 else -1.0
-                overlap = MIN_ENEMY_GAP_PX - adiff
+                overlap = gap - adiff
                 step = min(overlap, self.speed * dt)
                 updated_x = self.x + push_sign * step
                 self.x = max(60.0, min(float(world_w - 60), updated_x))
+
+    def _enforce_giant_solid_barrier(
+        self,
+        enemies: list["Fighter"],
+        world_w: int,
+    ) -> None:
+        """Impide que cualquier enemigo atraviese al Gigante o quede encimado dentro de su cuerpo."""
+        if self.kind == "giant":
+            return
+        for enemy in enemies:
+            if not enemy.alive or enemy.kind != "giant":
+                continue
+            diff = self.x - enemy.x
+            adiff = abs(diff)
+            if adiff < GIANT_BODY_GAP_PX:
+                ref_x = getattr(self, "_last_safe_x", self.x)
+                if ref_x <= enemy.x - 0.5:
+                    side = -1.0
+                elif ref_x >= enemy.x + 0.5:
+                    side = 1.0
+                else:
+                    side = 1.0 if diff >= 0.0 else -1.0
+                self.x = max(
+                    60.0,
+                    min(float(world_w - 60), enemy.x + side * GIANT_BODY_GAP_PX),
+                )
 
     def spawn_splatter(
         self,
@@ -1359,6 +1658,38 @@ class Fighter:
                     gold_col,
                 )
             )
+        elif self.kind == "giant":
+            club_dark = (26, 28, 36)
+            spike_light = (210, 216, 228)
+            pieces.append(
+                LimbPiece(
+                    "club",
+                    self.x + rng.uniform(-6.0, 6.0),
+                    sy - 46.0,
+                    rng.uniform(-150.0, 150.0),
+                    rng.uniform(-235.0, -105.0),
+                    rng.uniform(-0.8, 0.8),
+                    rng.uniform(-10.0, 10.0),
+                    34.0,
+                    8,
+                    club_dark,
+                    trim_color=spike_light,
+                )
+            )
+            pieces.append(
+                LimbPiece(
+                    "limb",
+                    self.x + rng.uniform(-5.0, 5.0),
+                    sy - 34.0,
+                    rng.uniform(-135.0, 135.0),
+                    rng.uniform(-210.0, -90.0),
+                    rng.uniform(-0.9, 0.9),
+                    rng.uniform(-10.0, 10.0),
+                    24.0,
+                    5,
+                    body_col,
+                )
+            )
         elif self.kind == "juggerknight":
             armor_dark = (30, 32, 42)
             edge_light = (188, 194, 210)
@@ -1530,6 +1861,8 @@ class Fighter:
             play_jugger_hit_sound()
             if self.last_attack_was_crit:
                 play_crit_hit_sound()
+        elif self.kind == "giant":
+            play_giant_slam_sound()
 
     def update(
         self,
@@ -1548,6 +1881,7 @@ class Fighter:
         dust: list[ImpactDust] | None = None,
         explosions: list[MagicExplosion] | None = None,
     ) -> None:
+        self._last_safe_x = self.x
         self.vx = 0.0
         self.vy = self._current_vertical_velocity()
 
@@ -1574,6 +1908,7 @@ class Fighter:
                     dust,
                     rng,
                     explosions=explosions,
+                    world_w=world_w,
                     is_kamikaze=True,
                     base_damage_override=self.death_explosion_damage,
                 )
@@ -1797,6 +2132,20 @@ class Fighter:
                             dust,
                             rng,
                             explosions=explosions,
+                            world_w=world_w,
+                        )
+                    elif self.kind == "giant":
+                        self._perform_giant_area_slam(
+                            target,
+                            live_enemies,
+                            direction,
+                            world_w,
+                            particles,
+                            stains,
+                            pieces,
+                            popups,
+                            dust,
+                            rng,
                         )
                     else:
                         dmg = self.compute_damage_against(target, rng)
@@ -1881,6 +2230,7 @@ class Fighter:
                                     world_w,
                                     is_crit=is_crit,
                                     is_charge=self.last_attack_was_charge,
+                                    blockers=live_enemies,
                                 )
                                 stun_applied = False
                                 if self.last_attack_was_charge and target.alive:
@@ -1936,6 +2286,11 @@ class Fighter:
             self._separate_overlapping_enemies(dt, live_enemies, world_w)
             if dt > 0.0 and abs(self.x - pre_sep_x) > 1e-6:
                 self.vx = (self.x - pre_sep_x) / dt
+
+        pre_barrier_x = self.x
+        self._enforce_giant_solid_barrier(live_enemies, world_w)
+        if dt > 0.0 and abs(self.x - pre_barrier_x) > 1e-6:
+            self.vx = (self.x - pre_barrier_x) / dt
 
     def draw(
         self,

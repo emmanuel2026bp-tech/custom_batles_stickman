@@ -120,6 +120,267 @@ class ImpactDust:
         pygame.draw.circle(screen, self.color, (sx, sy), rad)
 
 
+class LooseEarthParticle:
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        vx: float,
+        vy: float,
+        size: int,
+        color: tuple[int, int, int] = (126, 86, 48),
+        outline_color: tuple[int, int, int] = (68, 44, 24),
+        max_age: float | None = None,
+    ):
+        self.x = x
+        self.y = y
+        self.vx = vx
+        self.vy = vy
+        self.size = max(2, int(size))
+        self.color = color
+        self.outline_color = outline_color
+        self.age = 0.0
+        self.max_age = (
+            max_age if max_age is not None else random.uniform(0.38, 0.68)
+        )
+        self.angle = random.uniform(0.0, math.tau)
+        self.ang_vel = random.uniform(-11.0, 11.0)
+        self.settled = False
+        self.active = True
+
+    def update(self, dt: float, ground_y: int) -> bool:
+        if not self.active or dt <= 0.0:
+            return self.active
+        self.age += dt
+        if self.age >= self.max_age:
+            self.active = False
+            return False
+
+        if not self.settled:
+            self.vy += 640.0 * dt
+            self.x += self.vx * dt
+            self.y += self.vy * dt
+            self.angle += self.ang_vel * dt
+
+            if self.y >= ground_y:
+                self.y = float(ground_y)
+                self.vx *= 0.42
+                self.ang_vel *= 0.45
+                if abs(self.vy) > 90.0:
+                    self.vy = -abs(self.vy) * 0.25
+                else:
+                    self.vx = 0.0
+                    self.vy = 0.0
+                    self.ang_vel = 0.0
+                    self.settled = True
+        return True
+
+    def draw(self, screen: pygame.Surface, cam_x: float) -> None:
+        if not self.active:
+            return
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.y))
+        if sx < -30 or sx > screen.get_width() + 30:
+            return
+
+        life_ratio = max(0.0, 1.0 - (self.age / self.max_age))
+        fade_scale = 0.55 + 0.45 * min(1.0, life_ratio * 1.4)
+        rad = max(2, int(round(self.size * fade_scale)))
+
+        pts: list[tuple[int, int]] = []
+        for idx in range(5):
+            ang = self.angle + idx * (math.tau / 5.0)
+            r_mod = rad * (0.78 if idx % 2 == 1 else 1.0)
+            px = sx + math.cos(ang) * r_mod
+            py = sy - rad * 0.4 + math.sin(ang) * r_mod * 0.85
+            pts.append((int(round(px)), int(round(py))))
+
+        if len(pts) >= 3:
+            pygame.draw.polygon(screen, self.color, pts)
+            pygame.draw.polygon(screen, self.outline_color, pts, 1)
+
+
+class GiantSlamEffect:
+    def __init__(
+        self,
+        x: float,
+        ground_y: float,
+        direction: float = 1.0,
+        max_radius: float = 78.0,
+        accent_color: tuple[int, int, int] = (255, 185, 45),
+        earth_color: tuple[int, int, int] = (122, 84, 46),
+        duration: float = 0.36,
+    ):
+        self.x = x
+        self.ground_y = float(ground_y)
+        self.direction = 1.0 if direction >= 0.0 else -1.0
+        self.max_radius = max(24.0, float(max_radius))
+        self.accent_color = accent_color
+        self.earth_color = earth_color
+        self.age = 0.0
+        self.max_age = max(0.10, float(duration))
+        self.active = True
+
+    def update(self, dt: float) -> bool:
+        if not self.active or dt <= 0.0:
+            return self.active
+        self.age += dt
+        if self.age >= self.max_age:
+            self.active = False
+            return False
+        return True
+
+    def draw(self, screen: pygame.Surface, cam_x: float) -> None:
+        if not self.active:
+            return
+        sx = int(round(self.x - cam_x))
+        sy = int(round(self.ground_y))
+        margin = int(self.max_radius) + 32
+        if sx < -margin or sx > screen.get_width() + margin:
+            return
+
+        progress = max(0.0, min(1.0, self.age / self.max_age))
+        fade = 1.0 - progress
+        ease_out = 1.0 - ((1.0 - progress) ** 2.4)
+
+        cur_rx = max(8.0, self.max_radius * ease_out)
+        cur_ry = max(4.0, cur_rx * 0.24)
+
+        surf_w = int(math.ceil(self.max_radius * 2.0 + 36.0))
+        surf_h = int(math.ceil(self.max_radius * 0.8 + 36.0))
+        cx = surf_w // 2
+        cy = int(round(surf_h * 0.65))
+
+        fx_surf = pygame.Surface((surf_w, surf_h), pygame.SRCALPHA)
+
+        fill_alpha = max(0, min(255, int(round(95 * fade))))
+        if fill_alpha > 0 and cur_rx >= 4.0 and cur_ry >= 2.0:
+            fill_rect = pygame.Rect(
+                int(round(cx - cur_rx)),
+                int(round(cy - cur_ry)),
+                int(round(cur_rx * 2.0)),
+                int(round(cur_ry * 2.0)),
+            )
+            pygame.draw.ellipse(
+                fx_surf,
+                (*self.earth_color, fill_alpha),
+                fill_rect,
+            )
+
+        ring_alpha = max(0, min(255, int(round(230 * fade))))
+        ring_w = max(2, int(round(5.0 * fade + 1.0)))
+        if ring_alpha > 0 and cur_rx >= 4.0 and cur_ry >= 2.0:
+            ring_rect = pygame.Rect(
+                int(round(cx - cur_rx)),
+                int(round(cy - cur_ry)),
+                int(round(cur_rx * 2.0)),
+                int(round(cur_ry * 2.0)),
+            )
+            pygame.draw.ellipse(
+                fx_surf,
+                (*self.accent_color, ring_alpha),
+                ring_rect,
+                width=ring_w,
+            )
+
+        wave_alpha = max(0, min(255, int(round(210 * fade))))
+        if wave_alpha > 0:
+            for side in (-1.0, 1.0):
+                tip_x = cx + side * cur_rx
+                bias_lift = 1.25 if side == self.direction else 0.85
+                arch_peak_x = cx + side * (cur_rx * 0.68)
+                arch_peak_y = cy - max(5.0, cur_ry * 2.4 * fade * bias_lift)
+                pts = [
+                    (cx + int(round(side * cur_rx * 0.25)), cy),
+                    (int(round(arch_peak_x)), int(round(arch_peak_y))),
+                    (int(round(tip_x)), cy + 1),
+                ]
+                pygame.draw.lines(
+                    fx_surf,
+                    (*self.accent_color, wave_alpha),
+                    False,
+                    pts,
+                    max(2, int(round(3.0 * fade + 1.0))),
+                )
+
+        screen.blit(fx_surf, (sx - cx, sy - cy))
+
+
+def spawn_giant_slam_effects(
+    impact_x: float,
+    ground_y: int,
+    direction: float,
+    aoe_radius: float,
+    earth_particles: list[LooseEarthParticle] | None,
+    dust_particles: list[ImpactDust] | None,
+    slam_effects: list[GiantSlamEffect] | None,
+    rng: random.Random,
+    accent_color: tuple[int, int, int] = (255, 185, 45),
+) -> None:
+    dir_sign = 1.0 if direction >= 0.0 else -1.0
+    base_y = float(ground_y)
+    spread_r = max(24.0, float(aoe_radius) * 0.75)
+
+    if slam_effects is not None:
+        slam_effects.append(
+            GiantSlamEffect(
+                impact_x,
+                base_y,
+                direction=dir_sign,
+                max_radius=max(32.0, float(aoe_radius)),
+                accent_color=accent_color,
+            )
+        )
+        if len(slam_effects) > 120:
+            del slam_effects[: len(slam_effects) - 120]
+
+    earth_palette: tuple[tuple[int, int, int], ...] = (
+        (134, 92, 50),
+        (110, 74, 38),
+        (152, 112, 68),
+        (88, 58, 30),
+    )
+
+    if earth_particles is not None:
+        for _ in range(18):
+            offset_x = rng.uniform(-spread_r * 0.65, spread_r * 0.65)
+            px = impact_x + offset_x
+            out_dir = 1.0 if offset_x >= 0.0 else -1.0
+            if rng.random() < 0.35:
+                out_dir = dir_sign
+            vx = out_dir * rng.uniform(45.0, 175.0) + rng.uniform(-30.0, 30.0)
+            vy = -rng.uniform(95.0, 235.0)
+            earth_particles.append(
+                LooseEarthParticle(
+                    px,
+                    base_y - rng.uniform(0.0, 4.0),
+                    vx,
+                    vy,
+                    size=rng.randint(2, 5),
+                    color=rng.choice(earth_palette),
+                )
+            )
+        if len(earth_particles) > 500:
+            del earth_particles[: len(earth_particles) - 500]
+
+    if dust_particles is not None:
+        for _ in range(10):
+            vx = dir_sign * rng.uniform(40.0, 145.0) + rng.uniform(-45.0, 45.0)
+            vy = -rng.uniform(25.0, 85.0)
+            dust_particles.append(
+                ImpactDust(
+                    impact_x + rng.uniform(-spread_r * 0.5, spread_r * 0.5),
+                    base_y - rng.uniform(0.0, 4.0),
+                    vx,
+                    vy,
+                    radius=rng.uniform(3.0, 6.5),
+                    color=(196, 176, 144),
+                )
+            )
+        if len(dust_particles) > 300:
+            del dust_particles[: len(dust_particles) - 300]
+
+
 class SplatterParticle:
     def __init__(
         self,

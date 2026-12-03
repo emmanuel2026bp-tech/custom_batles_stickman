@@ -586,6 +586,165 @@ def draw_juggerknight_visual(
     )
 
 
+def draw_giant_visual(
+    screen: pygame.Surface,
+    *,
+    sx: int,
+    sy: int,
+    facing: int,
+    team_color: tuple[int, int, int],
+    walk_phase: float,
+    atk_timer: float,
+    cooldown: float,
+    flash: bool,
+    scale: float = 1.55,
+) -> None:
+    """Dibuja al Gigante con espalda inclinada, piernas en sentidos opuestos, cabeza pegada al torso y garrote tipo bate de púas pequeñas."""
+    s = max(1.0, float(scale))
+    body_col = (255, 255, 255) if flash else team_color
+    outline_col = (255, 255, 255) if flash else (14, 16, 22)
+    club_black = (255, 255, 255) if flash else (16, 18, 24)
+    spike_col = (255, 255, 255) if flash else team_color
+
+    def pt(dx: float, dy: float) -> tuple[int, int]:
+        return (
+            int(round(sx + dx * facing * s)),
+            int(round(sy + dy * s)),
+        )
+
+    def lw(base_w: float) -> int:
+        return max(1, int(round(base_w * s)))
+
+    # Piernas separadas moviéndose en sentidos opuestos
+    stride = math.sin(walk_phase) * 6.5
+    bob = abs(math.cos(walk_phase)) * 1.1
+
+    hip_x, hip_y = -1.5, -16.5 - bob * 0.35
+    shoulder_x, shoulder_y = 3.5, -35.5 - bob * 0.65
+    neck_x, neck_y = 4.2, -37.5 - bob * 0.72
+    head_x, head_y = 4.8, -41.0 - bob * 0.8
+
+    leg_spread = 2.8
+    foot_a_x = stride + leg_spread
+    foot_b_x = -stride - leg_spread
+
+    for leg_origin_x, foot_x in ((hip_x - 1.2, foot_b_x), (hip_x + 1.2, foot_a_x)):
+        pygame.draw.line(
+            screen, outline_col, pt(leg_origin_x, hip_y), pt(foot_x, 0.0), lw(6.4)
+        )
+        pygame.draw.line(
+            screen, body_col, pt(leg_origin_x, hip_y), pt(foot_x, 0.0), lw(4.2)
+        )
+
+    # Espalda ligeramente inclinada, cuello y cabeza bien pegada al cuerpo
+    pygame.draw.line(
+        screen, outline_col, pt(hip_x, hip_y), pt(shoulder_x, shoulder_y), lw(8.2)
+    )
+    pygame.draw.line(
+        screen, body_col, pt(hip_x, hip_y), pt(shoulder_x, shoulder_y), lw(5.8)
+    )
+    pygame.draw.line(
+        screen, outline_col, pt(shoulder_x, shoulder_y), pt(neck_x, neck_y), lw(6.8)
+    )
+    pygame.draw.line(
+        screen, body_col, pt(shoulder_x, shoulder_y), pt(neck_x, neck_y), lw(4.8)
+    )
+    pygame.draw.circle(screen, outline_col, pt(head_x, head_y), lw(6.4))
+    pygame.draw.circle(screen, body_col, pt(head_x, head_y), lw(5.0))
+
+    # Brazo: en ataque baja en diagonal hacia el frente y sostiene el garrote en horizontal
+    swing = 1.0 if atk_timer > max(0.0, cooldown - 0.35) else 0.0
+    if swing > 0.0:
+        arm_dx = shoulder_x + 14.5
+        arm_dy = shoulder_y + 4.5
+    else:
+        arm_dx = shoulder_x + 11.0
+        arm_dy = shoulder_y - 6.5
+
+    pygame.draw.line(
+        screen,
+        outline_col,
+        pt(shoulder_x, shoulder_y),
+        pt(arm_dx, arm_dy),
+        lw(5.8),
+    )
+    pygame.draw.line(
+        screen,
+        body_col,
+        pt(shoulder_x, shoulder_y),
+        pt(arm_dx, arm_dy),
+        lw(3.8),
+    )
+    pygame.draw.circle(screen, outline_col, pt(arm_dx, arm_dy), lw(3.4))
+    pygame.draw.circle(screen, body_col, pt(arm_dx, arm_dy), lw(2.2))
+
+    # Garrote negro tipo bate: horizontal al atacar, vertical en guardia
+    if swing > 0.0:
+        base_x = arm_dx + 1.0
+        base_y = arm_dy
+        club_len = 22.0
+        mid_x = base_x + club_len * 0.45
+        tip_x = base_x + club_len
+
+        club_poly = [
+            pt(base_x, base_y - 1.1),
+            pt(mid_x, base_y - 1.8),
+            pt(tip_x, base_y - 3.9),
+            pt(tip_x + 2.2, base_y),
+            pt(tip_x, base_y + 3.9),
+            pt(mid_x, base_y + 1.8),
+            pt(base_x, base_y + 1.1),
+        ]
+        pygame.draw.polygon(screen, club_black, club_poly)
+
+        for dx_pos, half_h, spike_len in (
+            (base_x + 7.5, 1.8, 2.2),
+            (base_x + 13.0, 2.6, 2.6),
+            (base_x + 18.5, 3.4, 2.8),
+        ):
+            for side_sign in (-1.0, 1.0):
+                b1 = (dx_pos - 1.1, base_y + side_sign * (half_h * 0.55))
+                b2 = (dx_pos + 1.1, base_y + side_sign * (half_h * 0.55))
+                tip_sp = (dx_pos + 0.8, base_y + side_sign * (half_h + spike_len))
+                pygame.draw.polygon(
+                    screen,
+                    spike_col,
+                    [pt(*b1), pt(*tip_sp), pt(*b2)],
+                )
+    else:
+        base_x = arm_dx
+        base_y = arm_dy - 1.0
+        club_len = 22.0
+        mid_y = base_y - club_len * 0.45
+        top_y = base_y - club_len
+
+        club_poly = [
+            pt(base_x - 1.1, base_y),
+            pt(base_x - 1.8, mid_y),
+            pt(base_x - 3.9, top_y),
+            pt(base_x, top_y - 2.2),
+            pt(base_x + 3.9, top_y),
+            pt(base_x + 1.8, mid_y),
+            pt(base_x + 1.1, base_y),
+        ]
+        pygame.draw.polygon(screen, club_black, club_poly)
+
+        for dy_pos, half_w, spike_len in (
+            (base_y - 7.5, 1.8, 2.2),
+            (base_y - 13.0, 2.6, 2.6),
+            (base_y - 18.5, 3.4, 2.8),
+        ):
+            for side_sign in (-1.0, 1.0):
+                b1 = (base_x + side_sign * (half_w * 0.55), dy_pos - 1.1)
+                b2 = (base_x + side_sign * (half_w * 0.55), dy_pos + 1.1)
+                tip_sp = (base_x + side_sign * (half_w + spike_len), dy_pos - 0.8)
+                pygame.draw.polygon(
+                    screen,
+                    spike_col,
+                    [pt(*b1), pt(*tip_sp), pt(*b2)],
+                )
+
+
 def draw_magikill_visual(
     screen: pygame.Surface,
     *,
@@ -1099,7 +1258,7 @@ def draw_fighter_visual(
 ) -> None:
     sx = int(round(x - cam_x))
     sy = ground_y
-    if sx < -70 or sx > screen.get_width() + 70:
+    if sx < -90 or sx > screen.get_width() + 90:
         return
 
     facing = 1 if team == "A" else -1
@@ -1121,6 +1280,19 @@ def draw_fighter_visual(
             sx=sx,
             sy=sy,
             facing=facing,
+            walk_phase=walk_phase,
+            atk_timer=atk_timer,
+            cooldown=cooldown,
+            flash=flash,
+            scale=scale,
+        )
+    elif kind == "giant":
+        draw_giant_visual(
+            screen,
+            sx=sx,
+            sy=sy,
+            facing=facing,
+            team_color=team_color,
             walk_phase=walk_phase,
             atk_timer=atk_timer,
             cooldown=cooldown,

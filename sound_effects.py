@@ -236,6 +236,85 @@ def play_jugger_hit_sound() -> None:
     _play_sound_obj(snd)
 
 
+def play_giant_slam_sound() -> None:
+    """Golpe sísmico y muy grave del Gigante contra el suelo."""
+    if _SOUND_MUTED:
+        return
+    shift = _SFX_RNG.uniform(0.88, 1.05)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 96.0 * shift
+        f1 = 28.0 * shift
+        sweep_phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.62) * (t * t))
+        deep_sub = math.sin(2.0 * math.pi * (36.0 * shift) * t) * 0.96
+        second_bass = math.sin(2.0 * math.pi * (54.0 * shift) * t) * 0.72
+        sweep = math.sin(sweep_phase) * 0.92
+        earth_thud = (
+            math.sin(2.0 * math.pi * (128.0 * shift) * t)
+            * math.exp(-t * 22.0)
+            * 0.55
+        )
+        rumble = (
+            math.sin(2.0 * math.pi * (62.0 * shift) * t + math.sin(2.0 * math.pi * 14.0 * t) * 1.6)
+            * 0.45
+        )
+        return math.tanh(
+            (deep_sub + second_bass + sweep + earth_thud + rumble) * 2.15
+        )
+
+    snd = _build_custom_sound(0.36, _gen, volume=0.98, decay_rate=3.2)
+    if snd is not None:
+        snd.set_volume(1.0)
+    _play_sound_obj(snd)
+
+
+def play_giant_step_sound() -> None:
+    """Pisada grave y pesada del Gigante al caminar."""
+    if _SOUND_MUTED:
+        return
+    shift = _SFX_RNG.uniform(0.90, 1.06)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        f0 = 78.0 * shift
+        f1 = 32.0 * shift
+        phase = 2.0 * math.pi * (f0 * t + ((f1 - f0) / 0.28) * (t * t))
+        sub = math.sin(2.0 * math.pi * (42.0 * shift) * t) * 0.88
+        thump = (
+            math.sin(2.0 * math.pi * (110.0 * shift) * t)
+            * math.exp(-t * 30.0)
+            * 0.40
+        )
+        return math.tanh((math.sin(phase) * 0.85 + sub + thump) * 1.85)
+
+    snd = _build_custom_sound(0.16, _gen, volume=0.85, decay_rate=4.4)
+    if snd is not None:
+        snd.set_volume(1.0)
+    _play_sound_obj(snd)
+
+
+def play_giant_roar_sound() -> None:
+    """Rugido grave de baja frecuencia para el Gigante."""
+    if _SOUND_MUTED:
+        return
+    shift = _SFX_RNG.uniform(0.90, 1.05)
+
+    def _gen(t: float, pos: float) -> float:
+        _ = pos
+        base_f = (68.0 - 22.0 * pos) * shift
+        growl_mod = math.sin(2.0 * math.pi * 19.0 * t) * 2.4
+        phase = 2.0 * math.pi * base_f * t + growl_mod
+        sub = math.sin(2.0 * math.pi * (38.0 * shift) * t) * 0.85
+        chest = math.sin(phase * 0.5) * 0.70
+        return math.tanh((math.sin(phase) * 0.90 + sub + chest) * 2.0)
+
+    snd = _build_custom_sound(0.42, _gen, volume=0.95, decay_rate=3.0)
+    if snd is not None:
+        snd.set_volume(1.0)
+    _play_sound_obj(snd)
+
+
 def play_magikill_explosion_sound() -> None:
     """Detonación mágica grave con destello agudo para el Magikill."""
     if _SOUND_MUTED:

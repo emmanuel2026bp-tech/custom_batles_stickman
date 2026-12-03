@@ -35,6 +35,7 @@ UNIT_ORDER: tuple[str, ...] = (
     "eclipsor",
     "juggerknight",
     "magikill",
+    "giant",
 )
 
 _PRESET_BTN_H: int = 28
@@ -436,7 +437,7 @@ def run_match_editor(
         col_top = top_bar_y + 42
         min_rows_h = len(UNIT_ORDER) * 25 + 38
         avail_for_cards = max(min_rows_h, footer_y - col_top - 116)
-        col_h = max(min_rows_h, min(320, int(panel.h * 0.44), avail_for_cards))
+        col_h = max(min_rows_h, min(340, int(panel.h * 0.46), avail_for_cards))
 
         card_a = pygame.Rect(panel.x + 16, col_top, col_w, col_h)
         card_b = pygame.Rect(card_a.right + col_gap, col_top, col_w, col_h)

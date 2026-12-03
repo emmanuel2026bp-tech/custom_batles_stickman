@@ -13,6 +13,7 @@ UNIT_POP_COST: dict[str, int] = {
     "eclipsor": 4,
     "juggerknight": 5,
     "magikill": 6,
+    "giant": 10,
 }
 
 RANDOM_MATCHUP_KEY = "batalla_random"
@@ -46,6 +47,7 @@ def _build_matchups_from_presets() -> dict[str, dict[str, object]]:
                 "eclipsor": 4,
                 "juggerknight": 3,
                 "magikill": 1,
+                "giant": 1,
             },
             "team_b": {
                 "sword": 10,
@@ -55,6 +57,7 @@ def _build_matchups_from_presets() -> dict[str, dict[str, object]]:
                 "eclipsor": 4,
                 "juggerknight": 3,
                 "magikill": 1,
+                "giant": 1,
             },
         }
     return built
@@ -94,6 +97,10 @@ _ALIASES = {
     "mago": "magikill",
     "magos": "magikill",
     "mage": "magikill",
+    "giant": "giant",
+    "giants": "giant",
+    "gigante": "giant",
+    "gigantes": "giant",
 }
 
 
@@ -125,6 +132,7 @@ def counts_from_roster(roster: Iterable[str]) -> dict[str, int]:
         "eclipsor": 0,
         "juggerknight": 0,
         "magikill": 0,
+        "giant": 0,
     }
     for raw_kind in roster:
         kind = normalize_kind(str(raw_kind))
@@ -222,5 +230,3 @@ def get_matchup_label(matchup_name: str) -> str:
     if isinstance(raw_label, str) and raw_label.strip():
         return raw_label.strip()
     return matchup_name.replace("_", " ").title()
-
-
