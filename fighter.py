@@ -72,10 +72,10 @@ JUGGER_CHARGE_TRAIL_INTERVAL: float = 0.035
 GIANT_DEFAULT_POP_COST: int = 10
 GIANT_DEFAULT_ATK: int = 35
 GIANT_DEFAULT_HEAVY_ATK: int = 60
-GIANT_DEFAULT_RANGE_PX: float = 60.0
+GIANT_DEFAULT_RANGE_PX: float = 80.0
 GIANT_DEFAULT_SPEED_PX: float = 26.0
 GIANT_DEFAULT_COOLDOWN: float = 2.4
-GIANT_DEFAULT_VISUAL_SCALE: float = 1.55
+GIANT_DEFAULT_VISUAL_SCALE: float = 2.8
 GIANT_DEFAULT_AOE_MAX_TARGETS: int = 4
 GIANT_DEFAULT_AOE_RADIUS_PX: float = 78.0
 GIANT_DEFAULT_HIT_STUN_DURATION: float = 3.0
@@ -83,7 +83,7 @@ GIANT_DEFAULT_KNOCKBACK_PX: float = 120.0
 GIANT_DEFAULT_AOE_KNOCKBACK_PX: float = 120.0
 GIANT_BODY_GAP_PX: float = 24.0
 MAGIKILL_DEFAULT_KNOCKBACK_PX: float = 55.0
-MAGIKILL_DEFAULT_EXPLOSION_RADIUS_PX: float = 75.0
+MAGIKILL_DEFAULT_EXPLOSION_RADIUS_PX: float = 150.0
 MAGIKILL_DEFAULT_EXPLOSION_KNOCKBACK_PX: float = 65.0
 MAGIKILL_MAX_EXPLOSION_TARGETS: int = 5
 MAGIKILL_EXPLOSION_STUN_DURATION: float = 2.0
@@ -347,7 +347,6 @@ class Fighter:
         self.summon_lead_px = float(
             cfg.get("summon_lead_px", MAGIKILL_SUMMON_LEAD_PX)
         )
-        # Empieza en 0.0 para invocar de inmediato cuando el cooldown lo permite
         self.summon_timer = 0.0
         self.max_shurikens = NINJA_MAX_SHURIKENS if kind == "ninja" else 0
         self.shurikens_remaining = self.max_shurikens
@@ -453,7 +452,7 @@ class Fighter:
     @property
     def can_target_flying(self) -> bool:
         return (
-            self.kind in ("archidon", "eclipsor", "magikill")
+            self.kind in ("archidon", "eclipsor", "magikill", "giant")
             or self.role == "distancia"
         )
 
@@ -506,7 +505,6 @@ class Fighter:
     def _filter_targetable_enemies(
         self, enemies: list["Fighter"], *, allow_ranged_shuriken: bool = False
     ) -> list["Fighter"]:
-        """El Ninja nunca golpea voladores cuerpo a cuerpo; con sus estrellas sí puede atacarlos."""
         if self.kind == "ninja":
             if allow_ranged_shuriken and self.shurikens_remaining > 0:
                 return [e for e in enemies if e.alive]
@@ -521,7 +519,6 @@ class Fighter:
         duration: float = JUGGER_CHARGE_STUN_DURATION,
         immunity_duration: float = STUN_IMMUNITY_DURATION,
     ) -> bool:
-        """Inicia el ciclo de aturdimiento si la unidad no es inmune y no hay otro ciclo activo."""
         if self.stun_immune or not self.alive:
             return False
         clean_duration = max(0.0, float(duration))
@@ -541,7 +538,6 @@ class Fighter:
         return True
 
     def update_stun_cycle(self, dt: float) -> None:
-        """Avanza el aturdimiento y luego la inmunidad sin reinicios."""
         if self.stun_immune:
             self.stun_timer = 0.0
             self.stun_immunity_timer = 0.0
@@ -577,7 +573,6 @@ class Fighter:
         heavy_scale: float = JUGGER_HEAVY_TARGET_MULT,
         blockers: list["Fighter"] | None = None,
     ) -> None:
-        """Empuja horizontalmente hacia atrás a un objetivo terrestre no inmune dentro de los límites de la arena."""
         if (
             not target.alive
             or target.is_flying
@@ -699,7 +694,6 @@ class Fighter:
         earth_particles: list[LooseEarthParticle] | None = None,
         slam_effects: list[GiantSlamEffect] | None = None,
     ) -> None:
-        """Golpea al objetivo principal y hasta (aoe_max_targets - 1) enemigos cercanos con empuje hacia atrás y aturdimiento."""
         max_targets = max(1, self.aoe_max_targets)
         radius_sq = max(0.0, self.aoe_radius) ** 2
         impact_x = primary_target.x
@@ -783,7 +777,7 @@ class Fighter:
                 DamagePopup(
                     enemy.x + rng.uniform(-6.0, 6.0),
                     float(enemy.ground_y - alt_offset - 46.0),
-                    f"GARROTE -{dmg_taken}!",
+                    f"{dmg_taken}!",
                     CHARGE_POPUP_COLOR,
                     vx=rng.uniform(-35.0, 35.0),
                     vy=-rng.uniform(80.0, 125.0),
@@ -854,7 +848,6 @@ class Fighter:
         is_kamikaze: bool = False,
         base_damage_override: int | None = None,
     ) -> None:
-        """La explosión no puede ser bloqueada ni esquivada; aplica empuje hacia atrás y aturdimiento."""
         max_targets = max(1, self.max_explosion_targets)
         radius = max(0.0, self.explosion_radius)
         radius_sq = radius * radius
@@ -974,7 +967,6 @@ class Fighter:
         popups: list[DamagePopup],
         rng: random.Random,
     ) -> None:
-        """Invoca sin necesidad de tener enemigos en rango cuando el cooldown está listo."""
         if self.kind != "magikill" or dt <= 0.0:
             return
 
@@ -1143,7 +1135,6 @@ class Fighter:
         next_x: float,
         enemies: list["Fighter"],
     ) -> float:
-        """Evita cruzar al otro lado de enemigos vivos al avanzar."""
         if self.is_flying and self.kind != "giant":
             return next_x
         dx = next_x - self.x
@@ -1183,7 +1174,6 @@ class Fighter:
         enemies: list["Fighter"],
         world_w: int,
     ) -> None:
-        """Separa suavemente si dos enemigos quedaron demasiado pegados o cruzados."""
         if self.is_flying and self.kind != "giant":
             return
         if self.knockback_immune:
@@ -1209,7 +1199,6 @@ class Fighter:
         enemies: list["Fighter"],
         world_w: int,
     ) -> None:
-        """Impide que cualquier enemigo atraviese al Gigante o quede encimado dentro de su cuerpo."""
         if self.kind == "giant":
             return
         for enemy in enemies:
@@ -1823,7 +1812,6 @@ class Fighter:
         allies: list["Fighter"],
         world_w: int,
     ) -> float:
-        """Hace que el súbdito avance y se posicione por delante de los Magikill aliados."""
         if (
             not self._is_subdito_unit()
             or not self.advance_ahead_of_magikill
@@ -1995,11 +1983,14 @@ class Fighter:
             and (target.is_flying or not in_normal_attack_range)
         )
 
-        target_y = (
-            float(target.ground_y - ECLIPSO_FLIGHT_ALTITUDE_PX - 24.0)
-            if target.is_flying
-            else float(target.ground_y - 24.0)
-        )
+        if target.is_flying:
+            target_y = float(target.ground_y - ECLIPSO_FLIGHT_ALTITUDE_PX - 24.0)
+        elif target.kind == "giant":
+            giant_s = max(1.0, float(target.visual_scale))
+            giant_body_scale = giant_s * 0.90
+            target_y = float(target.ground_y) + (-37.2 - 4.4) * giant_body_scale
+        else:
+            target_y = float(target.ground_y - 41.0)
         origin_x = self.x + direction * 11.0
         origin_y = (
             float(self.ground_y - ECLIPSO_FLIGHT_ALTITUDE_PX - 28.0)

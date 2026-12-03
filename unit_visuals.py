@@ -8,6 +8,63 @@ ECLIPSO_TEAM_B_BODY_COLOR: tuple[int, int, int] = (198, 44, 48)
 SUBDITO_SIZE_SCALE: float = 0.92
 
 
+def get_unit_head_y(
+    ground_y: int,
+    *,
+    kind: str = "",
+    scale: float = 1.0,
+) -> float:
+    """Devuelve la coordenada Y aproximada de la cabeza de la unidad."""
+    if kind == "giant":
+        s = max(1.0, float(scale))
+        body_scale = s * 0.90
+        shoulder_y = -37.2 * body_scale
+        head_y = shoulder_y - 4.4 * body_scale
+        return float(ground_y) + head_y
+    if kind == "eclipsor":
+        return float(ground_y) - ECLIPSO_FLIGHT_ALTITUDE_PX - 37.5
+    if kind == "magikill":
+        return float(ground_y) - 39.0
+    if kind == "juggerknight":
+        return float(ground_y) - 45.0
+    return float(ground_y) - 41.0
+
+
+def get_eclipsor_aim_angle(
+    hand_x: float,
+    hand_y: float,
+    facing: float,
+    *,
+    target_x: float | None = None,
+    target_y: float | None = None,
+    target_ground_y: int | None = None,
+    target_kind: str = "giant",
+    target_scale: float = 1.55,
+) -> float:
+    """Calcula el ángulo de disparo del Eclipsor apuntando hacia la cabeza del objetivo."""
+    if target_y is not None:
+        aim_y = float(target_y)
+    elif target_ground_y is not None:
+        aim_y = get_unit_head_y(
+            target_ground_y,
+            kind=target_kind,
+            scale=target_scale,
+        )
+    else:
+        aim_y = hand_y - 12.0
+
+    if target_x is not None:
+        aim_x = float(target_x)
+    else:
+        aim_x = hand_x + facing * 80.0
+
+    dx = aim_x - hand_x
+    if (facing >= 0 and dx < 1.0) or (facing < 0 and dx > -1.0):
+        dx = facing * 80.0
+
+    return math.atan2(aim_y - hand_y, dx)
+
+
 def draw_python_shield(
     screen: pygame.Surface,
     cx: int,
@@ -599,118 +656,134 @@ def draw_giant_visual(
     flash: bool,
     scale: float = 1.55,
 ) -> None:
-    """Dibuja al Gigante con espalda inclinada, piernas en sentidos opuestos, cabeza pegada al torso y garrote tipo bate de púas pequeñas."""
+    """Dibuja al Gigante estilizado con el brazo bajando en diagonal hacia el suelo al atacar."""
     s = max(1.0, float(scale))
+    body_scale = s * 0.90
     body_col = (255, 255, 255) if flash else team_color
     outline_col = (255, 255, 255) if flash else (14, 16, 22)
     club_black = (255, 255, 255) if flash else (16, 18, 24)
     spike_col = (255, 255, 255) if flash else team_color
 
-    def pt(dx: float, dy: float) -> tuple[int, int]:
+    def pt(dx: float, dy: float, *, use_body_scale: bool = True) -> tuple[int, int]:
+        active_s = body_scale if use_body_scale else s
         return (
-            int(round(sx + dx * facing * s)),
-            int(round(sy + dy * s)),
+            int(round(sx + dx * facing * active_s)),
+            int(round(sy + dy * active_s)),
         )
 
-    def lw(base_w: float) -> int:
-        return max(1, int(round(base_w * s)))
+    def lw(base_w: float, *, use_body_scale: bool = True) -> int:
+        active_s = body_scale if use_body_scale else s
+        return max(1, int(round(base_w * active_s)))
 
-    # Piernas separadas moviéndose en sentidos opuestos
-    stride = math.sin(walk_phase) * 6.5
+    # Piernas largas moviéndose en sentidos opuestos
+    stride = math.sin(walk_phase) * 7.2
     bob = abs(math.cos(walk_phase)) * 1.1
 
-    hip_x, hip_y = -1.5, -16.5 - bob * 0.35
-    shoulder_x, shoulder_y = 3.5, -35.5 - bob * 0.65
-    neck_x, neck_y = 4.2, -37.5 - bob * 0.72
-    head_x, head_y = 4.8, -41.0 - bob * 0.8
+    hip_x, hip_y = -1.8, -21.5 - bob * 0.35
+    shoulder_x, shoulder_y = 3.6, -37.2 - bob * 0.65
+    head_x, head_y = shoulder_x + 0.4, shoulder_y - 4.4
 
-    leg_spread = 2.8
+    leg_spread = 3.2
     foot_a_x = stride + leg_spread
     foot_b_x = -stride - leg_spread
 
+    # Primero los trazos negros continuos de ambas piernas para evitar cortes en el cruce
     for leg_origin_x, foot_x in ((hip_x - 1.2, foot_b_x), (hip_x + 1.2, foot_a_x)):
         pygame.draw.line(
-            screen, outline_col, pt(leg_origin_x, hip_y), pt(foot_x, 0.0), lw(6.4)
+            screen, outline_col, pt(leg_origin_x, hip_y), pt(foot_x, 0.0), lw(5.2)
         )
+    for leg_origin_x, foot_x in ((hip_x - 1.2, foot_b_x), (hip_x + 1.2, foot_a_x)):
         pygame.draw.line(
-            screen, body_col, pt(leg_origin_x, hip_y), pt(foot_x, 0.0), lw(4.2)
+            screen, body_col, pt(leg_origin_x, hip_y), pt(foot_x, 0.0), lw(3.3)
         )
 
-    # Espalda ligeramente inclinada, cuello y cabeza bien pegada al cuerpo
+    # Torso estilizado sin cuello y cabeza bajada hasta apoyarse en el hombro
     pygame.draw.line(
-        screen, outline_col, pt(hip_x, hip_y), pt(shoulder_x, shoulder_y), lw(8.2)
+        screen, outline_col, pt(hip_x, hip_y), pt(shoulder_x, shoulder_y), lw(6.6)
     )
     pygame.draw.line(
-        screen, body_col, pt(hip_x, hip_y), pt(shoulder_x, shoulder_y), lw(5.8)
+        screen, body_col, pt(hip_x, hip_y), pt(shoulder_x, shoulder_y), lw(4.4)
     )
-    pygame.draw.line(
-        screen, outline_col, pt(shoulder_x, shoulder_y), pt(neck_x, neck_y), lw(6.8)
+    pygame.draw.circle(
+        screen,
+        outline_col,
+        pt(head_x, head_y),
+        lw(6.6),
     )
-    pygame.draw.line(
-        screen, body_col, pt(shoulder_x, shoulder_y), pt(neck_x, neck_y), lw(4.8)
+    pygame.draw.circle(
+        screen,
+        body_col,
+        pt(head_x, head_y),
+        lw(5.2),
     )
-    pygame.draw.circle(screen, outline_col, pt(head_x, head_y), lw(6.4))
-    pygame.draw.circle(screen, body_col, pt(head_x, head_y), lw(5.0))
 
-    # Brazo: en ataque baja en diagonal hacia el frente y sostiene el garrote en horizontal
+    # Brazo conectado en el torso: diagonal hacia abajo al atacar, diagonal hacia arriba en guardia
+    arm_origin_x = shoulder_x - 0.5
+    arm_origin_y = shoulder_y + 4.8
+
     swing = 1.0 if atk_timer > max(0.0, cooldown - 0.35) else 0.0
     if swing > 0.0:
-        arm_dx = shoulder_x + 14.5
-        arm_dy = shoulder_y + 4.5
+        arm_dx = arm_origin_x + 14.5
+        arm_dy = arm_origin_y + 11.5
     else:
-        arm_dx = shoulder_x + 11.0
-        arm_dy = shoulder_y - 6.5
+        arm_dx = arm_origin_x + 14.5
+        arm_dy = arm_origin_y - 5.5
 
     pygame.draw.line(
         screen,
         outline_col,
-        pt(shoulder_x, shoulder_y),
+        pt(arm_origin_x, arm_origin_y),
         pt(arm_dx, arm_dy),
-        lw(5.8),
+        lw(4.8),
     )
     pygame.draw.line(
         screen,
         body_col,
-        pt(shoulder_x, shoulder_y),
+        pt(arm_origin_x, arm_origin_y),
         pt(arm_dx, arm_dy),
-        lw(3.8),
+        lw(3.0),
     )
-    pygame.draw.circle(screen, outline_col, pt(arm_dx, arm_dy), lw(3.4))
-    pygame.draw.circle(screen, body_col, pt(arm_dx, arm_dy), lw(2.2))
+    pygame.draw.circle(screen, outline_col, pt(arm_dx, arm_dy), lw(3.0))
+    pygame.draw.circle(screen, body_col, pt(arm_dx, arm_dy), lw(1.9))
 
-    # Garrote negro tipo bate: horizontal al atacar, vertical en guardia
+    # Garrote negro tipo bate: diagonal descendente al atacar, vertical en guardia
     if swing > 0.0:
-        base_x = arm_dx + 1.0
-        base_y = arm_dy
+        dir_x = arm_dx - arm_origin_x
+        dir_y = arm_dy - arm_origin_y
+        dir_len = math.hypot(dir_x, dir_y) or 1.0
+        ux = dir_x / dir_len
+        uy = dir_y / dir_len
+        nx = -uy
+        ny = ux
+
+        base_x = arm_dx + ux * 1.0
+        base_y = arm_dy + uy * 1.0
         club_len = 22.0
-        mid_x = base_x + club_len * 0.45
-        tip_x = base_x + club_len
+
+        def club_pt(along: float, perp: float) -> tuple[int, int]:
+            return pt(base_x + ux * along + nx * perp, base_y + uy * along + ny * perp)
 
         club_poly = [
-            pt(base_x, base_y - 1.1),
-            pt(mid_x, base_y - 1.8),
-            pt(tip_x, base_y - 3.9),
-            pt(tip_x + 2.2, base_y),
-            pt(tip_x, base_y + 3.9),
-            pt(mid_x, base_y + 1.8),
-            pt(base_x, base_y + 1.1),
+            club_pt(0.0, -1.1),
+            club_pt(club_len * 0.45, -1.8),
+            club_pt(club_len, -3.9),
+            club_pt(club_len + 2.2, 0.0),
+            club_pt(club_len, 3.9),
+            club_pt(club_len * 0.45, 1.8),
+            club_pt(0.0, 1.1),
         ]
         pygame.draw.polygon(screen, club_black, club_poly)
 
-        for dx_pos, half_h, spike_len in (
-            (base_x + 7.5, 1.8, 2.2),
-            (base_x + 13.0, 2.6, 2.6),
-            (base_x + 18.5, 3.4, 2.8),
+        for along_pos, half_h, spike_len in (
+            (7.5, 1.8, 2.2),
+            (13.0, 2.6, 2.6),
+            (18.5, 3.4, 2.8),
         ):
             for side_sign in (-1.0, 1.0):
-                b1 = (dx_pos - 1.1, base_y + side_sign * (half_h * 0.55))
-                b2 = (dx_pos + 1.1, base_y + side_sign * (half_h * 0.55))
-                tip_sp = (dx_pos + 0.8, base_y + side_sign * (half_h + spike_len))
-                pygame.draw.polygon(
-                    screen,
-                    spike_col,
-                    [pt(*b1), pt(*tip_sp), pt(*b2)],
-                )
+                p1 = club_pt(along_pos - 1.1, side_sign * (half_h * 0.55))
+                p2 = club_pt(along_pos + 1.1, side_sign * (half_h * 0.55))
+                p_tip = club_pt(along_pos + 0.8, side_sign * (half_h + spike_len))
+                pygame.draw.polygon(screen, spike_col, [p1, p_tip, p2])
     else:
         base_x = arm_dx
         base_y = arm_dy - 1.0
@@ -1010,12 +1083,35 @@ def _draw_eclipsor_bow(
     facing: float,
     bow_color: tuple[int, int, int],
     string_color: tuple[int, int, int],
+    aim_angle: float | None = None,
 ) -> None:
-    """Dibuja el arco conectado directamente a la mano sin separar el brazo."""
-    bow_x = hand_x + facing * 2.0
-    top_tip = (bow_x - facing * 2.0, hand_y - 14.0)
-    mid_curve = (bow_x + facing * 7.0, hand_y)
-    bot_tip = (bow_x - facing * 2.0, hand_y + 14.0)
+    """Dibuja el arco agarrado firmemente a la mano sin incluir ninguna flecha en su textura."""
+    if aim_angle is None:
+        aim_angle = get_eclipsor_aim_angle(hand_x, hand_y, float(facing))
+
+    dir_x = math.cos(aim_angle)
+    dir_y = math.sin(aim_angle)
+    perp_x = -dir_y
+    perp_y = dir_x
+
+    # Empuñadura anclada directamente en la mano (hand_x, hand_y)
+    grip_x = hand_x
+    grip_y = hand_y
+    bow_center_x = grip_x + dir_x * 4.0
+    bow_center_y = grip_y + dir_y * 4.0
+
+    top_tip = (
+        bow_center_x - dir_x * 2.0 + perp_x * 14.0,
+        bow_center_y - dir_y * 2.0 + perp_y * 14.0,
+    )
+    mid_curve = (
+        bow_center_x + dir_x * 5.0,
+        bow_center_y + dir_y * 5.0,
+    )
+    bot_tip = (
+        bow_center_x - dir_x * 2.0 - perp_x * 14.0,
+        bow_center_y - dir_y * 2.0 - perp_y * 14.0,
+    )
 
     pygame.draw.lines(
         screen,
@@ -1028,27 +1124,19 @@ def _draw_eclipsor_bow(
         3,
     )
 
-    nock_point = (bow_x - facing * 2.0, hand_y)
+    # Cuerda sujeta en ambos extremos y tensada hacia el agarre de la mano
+    string_pull_x = grip_x - dir_x * 2.0
+    string_pull_y = grip_y - dir_y * 2.0
     pygame.draw.lines(
         screen,
         string_color,
         False,
         [
             (int(round(top_tip[0])), int(round(top_tip[1]))),
-            (int(round(nock_point[0])), int(round(nock_point[1]))),
+            (int(round(string_pull_x)), int(round(string_pull_y))),
             (int(round(bot_tip[0])), int(round(bot_tip[1]))),
         ],
         1,
-    )
-
-    arrow_tail = (hand_x - facing * 1.0, hand_y)
-    arrow_tip = (bow_x + facing * 13.0, hand_y)
-    pygame.draw.line(
-        screen,
-        bow_color,
-        (int(round(arrow_tail[0])), int(round(arrow_tail[1]))),
-        (int(round(arrow_tip[0])), int(round(arrow_tip[1]))),
-        2,
     )
 
 
@@ -1067,8 +1155,13 @@ def draw_eclipsor_visual(
     atk_timer: float,
     cooldown: float,
     flash: bool,
+    target_x: float | None = None,
+    target_y: float | None = None,
+    target_ground_y: int | None = None,
+    target_kind: str = "giant",
+    target_scale: float = 1.55,
 ) -> None:
-    """Dibuja al Eclipsor volando, batiendo sus alas y apuntando con su arco."""
+    """Dibuja al Eclipsor volando, batiendo sus alas y agarrando firme su arco."""
     _ = (atk_timer, cooldown)
     time_sec = pygame.time.get_ticks() * 0.001
     flight_altitude = ECLIPSO_FLIGHT_ALTITUDE_PX
@@ -1198,8 +1291,32 @@ def draw_eclipsor_visual(
         wing_outline,
     )
 
-    hand_x = shoulder_x + facing * 14.0
+    effective_target_y = target_y
+    if effective_target_y is None and target_ground_y is not None:
+        effective_target_y = get_unit_head_y(
+            target_ground_y,
+            kind=target_kind,
+            scale=target_scale,
+        )
+    elif effective_target_y is None:
+        effective_target_y = get_unit_head_y(
+            sy,
+            kind=target_kind,
+            scale=target_scale,
+        )
+
+    hand_x = shoulder_x + facing * 13.0
     hand_y = shoulder_y + 2.0
+    aim_angle = get_eclipsor_aim_angle(
+        hand_x,
+        hand_y,
+        float(facing),
+        target_x=target_x,
+        target_y=effective_target_y,
+        target_ground_y=target_ground_y,
+        target_kind=target_kind,
+        target_scale=target_scale,
+    )
     pygame.draw.line(
         screen,
         body_dark,
@@ -1214,6 +1331,13 @@ def draw_eclipsor_visual(
         float(facing),
         bow_col,
         string_col,
+        aim_angle=aim_angle,
+    )
+    pygame.draw.circle(
+        screen,
+        body_dark,
+        (int(round(hand_x)), int(round(hand_y))),
+        3,
     )
 
     bar_w = 26
@@ -1589,7 +1713,13 @@ def draw_fighter_visual(
     bar_w = 26
     bar_h = 4
     bx = sx - bar_w // 2
-    by = sy - 82 if kind == "magikill" else sy - 66
+    if kind == "giant":
+        giant_head_top = int(round(48.2 * max(1.0, float(scale))))
+        by = sy - giant_head_top - 16
+    elif kind == "magikill":
+        by = sy - 82
+    else:
+        by = sy - 66
     pygame.draw.rect(
         screen, (20, 20, 24), (bx - 1, by - 1, bar_w + 2, bar_h + 2)
     )
@@ -1617,7 +1747,9 @@ def draw_fighter_visual(
     hp_surf = font_small.render(hp_txt, True, body_col)
     hp_shadow = font_small.render(hp_txt, True, (16, 16, 20))
     tx = sx - hp_surf.get_width() // 2
-    if kind == "magikill":
+    if kind == "giant":
+        ty = by - hp_surf.get_height() - 2
+    elif kind == "magikill":
         ty = by - hp_surf.get_height() - 2
     elif kind == "ninja":
         ty = sy - 96

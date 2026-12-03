@@ -691,6 +691,51 @@ class LimbPiece:
             )
 
 
+def _segment_intersects_box(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    min_x: float,
+    max_x: float,
+    min_y: float,
+    max_y: float,
+) -> bool:
+    """Devuelve True si el segmento (x1, y1)->(x2, y2) intersecta el rectángulo."""
+    if min_x <= x1 <= max_x and min_y <= y1 <= max_y:
+        return True
+    if min_x <= x2 <= max_x and min_y <= y2 <= max_y:
+        return True
+
+    dx = x2 - x1
+    dy = y2 - y1
+    t0 = 0.0
+    t1 = 1.0
+
+    for p, q in (
+        (-dx, x1 - min_x),
+        (dx, max_x - x1),
+        (-dy, y1 - min_y),
+        (dy, max_y - y1),
+    ):
+        if abs(p) < 1e-9:
+            if q < 0.0:
+                return False
+        else:
+            r = q / p
+            if p < 0.0:
+                if r > t1:
+                    return False
+                if r > t0:
+                    t0 = r
+            else:
+                if r < t0:
+                    return False
+                if r < t1:
+                    t1 = r
+    return t0 <= t1
+
+
 class ArrowProjectile:
     def __init__(
         self,
@@ -719,6 +764,34 @@ class ArrowProjectile:
         self.vy = (dy - 0.5 * gravity * flight_time * flight_time) / flight_time
         self.gravity = gravity
 
+    @staticmethod
+    def _enemy_hitbox(enemy: "Fighter") -> tuple[float, float, float, float]:
+        kind = getattr(enemy, "kind", "")
+        is_flying = getattr(enemy, "is_flying", False) or kind == "eclipsor"
+        flight_lift = ECLIPSO_FLIGHT_ALTITUDE_PX if is_flying else 0.0
+
+        raw_scale = getattr(enemy, "visual_scale", None)
+        if raw_scale is None:
+            raw_scale = getattr(enemy, "scale", 1.0)
+        try:
+            scale_val = max(1.0, float(raw_scale))
+        except (TypeError, ValueError):
+            scale_val = 1.0
+
+        if kind == "giant":
+            height_scale = max(scale_val, 1.55)
+            body_height = max(56.0, 49.0 * height_scale)
+            half_width = max(22.0, 14.0 * height_scale)
+        else:
+            body_height = max(48.0, 48.0 * scale_val)
+            half_width = max(15.0, 15.0 * scale_val)
+
+        min_x = enemy.x - half_width
+        max_x = enemy.x + half_width
+        min_y = enemy.ground_y - flight_lift - body_height
+        max_y = enemy.ground_y - flight_lift + 5.0
+        return min_x, max_x, min_y, max_y
+
     def update(
         self,
         dt: float,
@@ -742,9 +815,6 @@ class ArrowProjectile:
             self.active = False
             return
 
-        mid_x = (prev_x + self.x) * 0.5
-        mid_y = (prev_y + self.y) * 0.5
-
         for enemy in enemies:
             if not enemy.alive:
                 continue
@@ -752,16 +822,11 @@ class ArrowProjectile:
                 enemy, "kind", ""
             ) == "eclipsor"
             flight_lift = ECLIPSO_FLIGHT_ALTITUDE_PX if is_flying else 0.0
-            hit_x = (
-                abs(enemy.x - self.x) <= 15.0
-                or abs(enemy.x - mid_x) <= 15.0
-                or (min(prev_x, self.x) - 10.0 <= enemy.x <= max(prev_x, self.x) + 10.0)
-            )
-            top_y = enemy.ground_y - flight_lift - 48.0
-            bot_y = enemy.ground_y - flight_lift + 5.0
-            hit_y = (top_y <= self.y <= bot_y) or (top_y <= mid_y <= bot_y)
+            min_x, max_x, min_y, max_y = self._enemy_hitbox(enemy)
 
-            if hit_x and hit_y:
+            if _segment_intersects_box(
+                prev_x, prev_y, self.x, self.y, min_x, max_x, min_y, max_y
+            ):
                 blocked_global = (
                     hasattr(enemy, "try_global_block")
                     and enemy.try_global_block("archidon", rng)
