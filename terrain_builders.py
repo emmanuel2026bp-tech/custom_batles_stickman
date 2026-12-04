@@ -1,6 +1,7 @@
 import math
 import os
 import random
+from typing import Any
 import pygame
 
 try:
@@ -27,6 +28,26 @@ C_ARMORY_SHIELD_RED = (188, 52, 46)
 C_ARMORY_SHIELD_WHT = (224, 214, 198)
 C_ARMORY_STEEL = (156, 168, 182)
 C_ARMORY_IRON = (74, 78, 86)
+
+C_HALL_VAULT_DARK = (18, 22, 42)
+C_HALL_PILLAR_DARK = (32, 44, 74)
+C_HALL_PILLAR_MID = (64, 86, 122)
+C_HALL_PILLAR_HI = (146, 172, 204)
+C_HALL_SKY_TOP = (96, 124, 196)
+C_HALL_SKY_MID = (214, 134, 152)
+C_HALL_SUN_GLOW = (252, 204, 118)
+C_HALL_MTN = (132, 118, 176)
+C_HALL_BANNER_DARK = (92, 18, 28)
+C_HALL_BANNER_RED = (168, 34, 42)
+C_HALL_BANNER_TRIM = (232, 168, 76)
+C_HALL_LANTERN_GLOW = (255, 176, 56)
+C_HALL_LANTERN_CORE = (255, 240, 152)
+C_HALL_CARPET_DARK = (108, 22, 34)
+C_HALL_CARPET_RED = (176, 38, 46)
+C_HALL_CARPET_LIT = (244, 136, 68)
+C_HALL_FLOOR_DARK = (22, 30, 56)
+C_HALL_FLOOR_MID = (44, 62, 98)
+C_HALL_FLOOR_REFL = (158, 74, 78)
 
 C_FIELD_SKY_TOP = (74, 184, 226)
 C_FIELD_SKY_BOT = (178, 232, 240)
@@ -111,20 +132,129 @@ C_CLIFF_MID = (22, 32, 82)
 C_CLIFF_DARK = (16, 24, 62)
 C_CLIFF_RIM = (84, 112, 186)
 
+C_SPFOREST_SKY_TOP = (16, 10, 28)
+C_SPFOREST_SKY_MID = (44, 16, 78)
+C_SPFOREST_SKY_HOR = (74, 28, 118)
+C_SPFOREST_MOON_CORE = (255, 246, 178)
+C_SPFOREST_MOON_GLOW = (152, 92, 198)
+C_SPFOREST_HILL_FAR = (56, 22, 92)
+C_SPFOREST_HILL_MID = (38, 16, 66)
+C_SPFOREST_HILL_NEAR = (78, 52, 118)
+C_SPFOREST_GROUND_DARK = (18, 10, 28)
+C_SPFOREST_TREE = (10, 8, 14)
+C_SPFOREST_GLOW = (255, 192, 86)
+
+
+def _extend_hall_sides_pil(
+    canvas: Any, ox: int, oy: int, fit_w: int, fit_h: int
+) -> None:
+    """Extiende muro y suelo de la habitación a los laterales sin recortar la escena central."""
+    if Image is None:
+        return
+    cw, _ = canvas.size
+    wall_h = max(1, int(fit_h * 0.72))
+    floor_y0 = oy + wall_h
+    floor_h = max(1, (oy + fit_h) - floor_y0)
+
+    if ox > 0:
+        wall_sample = canvas.crop((ox, oy, ox + 1, oy + wall_h))
+        wall_ext = wall_sample.resize((ox, wall_h), Image.Resampling.NEAREST)
+        canvas.paste(wall_ext, (0, oy))
+
+        floor_sample = canvas.crop((ox, floor_y0, ox + 1, floor_y0 + floor_h))
+        floor_ext = floor_sample.resize((ox, floor_h), Image.Resampling.NEAREST)
+        canvas.paste(floor_ext, (0, floor_y0))
+
+    right_x = ox + fit_w
+    if right_x < cw:
+        rw = cw - right_x
+        r_edge = right_x - 1
+        wall_sample = canvas.crop((r_edge, oy, right_x, oy + wall_h))
+        wall_ext = wall_sample.resize((rw, wall_h), Image.Resampling.NEAREST)
+        canvas.paste(wall_ext, (right_x, oy))
+
+        floor_sample = canvas.crop((r_edge, floor_y0, right_x, floor_y0 + floor_h))
+        floor_ext = floor_sample.resize((rw, floor_h), Image.Resampling.NEAREST)
+        canvas.paste(floor_ext, (right_x, floor_y0))
+
+
+def _extend_hall_sides_pygame(
+    canvas: pygame.Surface, ox: int, oy: int, fit_w: int, fit_h: int
+) -> None:
+    cw, _ = canvas.get_size()
+    wall_h = max(1, int(fit_h * 0.72))
+    floor_y0 = oy + wall_h
+    floor_h = max(1, (oy + fit_h) - floor_y0)
+
+    if ox > 0:
+        w_col = pygame.transform.scale(
+            canvas.subsurface((ox, oy, 1, wall_h)), (ox, wall_h)
+        )
+        canvas.blit(w_col, (0, oy))
+        f_col = pygame.transform.scale(
+            canvas.subsurface((ox, floor_y0, 1, floor_h)), (ox, floor_h)
+        )
+        canvas.blit(f_col, (0, floor_y0))
+
+    right_x = ox + fit_w
+    if right_x < cw:
+        rw = cw - right_x
+        r_edge = right_x - 1
+        w_col = pygame.transform.scale(
+            canvas.subsurface((r_edge, oy, 1, wall_h)), (rw, wall_h)
+        )
+        canvas.blit(w_col, (right_x, oy))
+        f_col = pygame.transform.scale(
+            canvas.subsurface((r_edge, floor_y0, 1, floor_h)), (rw, floor_h)
+        )
+        canvas.blit(f_col, (right_x, floor_y0))
+
 
 def pixelize_image_to_surface(
-    image_path: str, target_w: int, target_h: int, pixel_scale: int = 4
+    image_path: str | None,
+    target_w: int,
+    target_h: int,
+    pixel_scale: int = 4,
+    fit_full: bool = False,
+    pad_color: tuple[int, int, int] = (18, 22, 42),
+    colors: int = 24,
 ) -> pygame.Surface | None:
     if not image_path or not os.path.isfile(image_path):
         return None
     try:
+        scale = max(2, int(pixel_scale))
         if Image is not None:
             pil_img = Image.open(image_path).convert("RGB")
-            low_w = max(120, target_w // pixel_scale)
-            low_h = max(45, target_h // pixel_scale)
+            low_w = max(80, target_w // scale)
+            low_h = max(45, target_h // scale)
+
+            if fit_full:
+                src_w, src_h = pil_img.size
+                ratio = min(low_w / max(1, src_w), low_h / max(1, src_h))
+                fit_w = max(1, int(round(src_w * ratio)))
+                fit_h = max(1, int(round(src_h * ratio)))
+                resized = pil_img.resize(
+                    (fit_w, fit_h), Image.Resampling.NEAREST
+                )
+                quant = resized.quantize(
+                    colors=max(8, int(colors)),
+                    method=Image.Quantize.MEDIANCUT,
+                ).convert("RGB")
+                canvas = Image.new("RGB", (low_w, low_h), pad_color)
+                ox = (low_w - fit_w) // 2
+                oy = (low_h - fit_h) // 2
+                canvas.paste(quant, (ox, oy))
+                _extend_hall_sides_pil(canvas, ox, oy, fit_w, fit_h)
+                stretched = canvas.resize(
+                    (target_w, target_h), Image.Resampling.NEAREST
+                )
+                return pygame.image.frombuffer(
+                    stretched.tobytes(), (target_w, target_h), "RGB"
+                ).convert()
+
             low = pil_img.resize((low_w, low_h), Image.Resampling.BILINEAR)
             quant = low.quantize(
-                colors=28, method=Image.Quantize.MEDIANCUT
+                colors=max(8, int(colors)), method=Image.Quantize.MEDIANCUT
             ).convert("RGB")
             stretched = quant.resize(
                 (target_w, target_h), Image.Resampling.NEAREST
@@ -134,12 +264,202 @@ def pixelize_image_to_surface(
             ).convert()
 
         raw_surf = pygame.image.load(image_path).convert()
-        low_w = max(120, target_w // pixel_scale)
-        low_h = max(45, target_h // pixel_scale)
+        low_w = max(80, target_w // scale)
+        low_h = max(45, target_h // scale)
+        if fit_full:
+            src_w, src_h = raw_surf.get_size()
+            ratio = min(low_w / max(1, src_w), low_h / max(1, src_h))
+            fit_w = max(1, int(round(src_w * ratio)))
+            fit_h = max(1, int(round(src_h * ratio)))
+            small = pygame.transform.scale(raw_surf, (fit_w, fit_h))
+            canvas = pygame.Surface((low_w, low_h))
+            canvas.fill(pad_color)
+            ox = (low_w - fit_w) // 2
+            oy = (low_h - fit_h) // 2
+            canvas.blit(small, (ox, oy))
+            _extend_hall_sides_pygame(canvas, ox, oy, fit_w, fit_h)
+            return pygame.transform.scale(canvas, (target_w, target_h))
+
         small = pygame.transform.smoothscale(raw_surf, (low_w, low_h))
         return pygame.transform.scale(small, (target_w, target_h))
     except Exception:
         return None
+
+
+def _draw_8bit_hall_lantern(
+    low: pygame.Surface, lx: int, ly: int, radius: int = 4
+) -> None:
+    pygame.draw.circle(low, C_HALL_LANTERN_GLOW, (lx, ly), radius)
+    pygame.draw.rect(low, C_HALL_LANTERN_CORE, (lx - 1, ly - 2, 3, 4))
+
+
+def build_procedural_8bit_menu_hall(
+    scene_w: int, scene_h: int, ground_y: int, pixel_size: int = 8
+) -> pygame.Surface:
+    p_size = max(6, int(pixel_size))
+    pw = max(120, scene_w // p_size)
+    ph = max(60, scene_h // p_size)
+    p_ground = max(20, min(ph - 12, int(round(ground_y / p_size))))
+
+    low = pygame.Surface((pw, ph))
+    low.fill(C_HALL_VAULT_DARK)
+
+    side_w = max(8, pw // 10)
+    pygame.draw.rect(low, C_HALL_PILLAR_DARK, (0, 0, pw, p_ground))
+    pygame.draw.rect(low, C_HALL_PILLAR_MID, (0, 0, side_w, p_ground))
+    pygame.draw.rect(
+        low, C_HALL_PILLAR_MID, (pw - side_w, 0, side_w, p_ground)
+    )
+
+    arch_y = max(3, int(p_ground * 0.12))
+    pygame.draw.line(low, C_OUTLINE, (0, arch_y), (pw, arch_y), 1)
+    for ax in range(side_w, pw - side_w, max(16, pw // 6)):
+        pygame.draw.rect(low, C_HALL_PILLAR_HI, (ax, 0, 2, arch_y + 2))
+
+    win_top = max(7, int(p_ground * 0.22))
+    win_bot = max(win_top + 10, int(p_ground * 0.68))
+    win_h = max(6, win_bot - win_top)
+    inner_x = side_w + 6
+    inner_w = max(48, pw - (side_w + 6) * 2)
+    slot_w = inner_w / 3.0
+    win_w = max(10, int(slot_w * 0.56))
+
+    for idx in range(3):
+        slot_left = inner_x + idx * slot_w
+        wx = int(slot_left + (slot_w - win_w) * 0.5)
+
+        for wy in range(win_top, win_bot):
+            t = (wy - win_top) / max(1, win_h - 1)
+            col = (
+                int(
+                    C_HALL_SKY_TOP[0]
+                    + (C_HALL_SKY_MID[0] - C_HALL_SKY_TOP[0]) * t
+                ),
+                int(
+                    C_HALL_SKY_TOP[1]
+                    + (C_HALL_SKY_MID[1] - C_HALL_SKY_TOP[1]) * t
+                ),
+                int(
+                    C_HALL_SKY_TOP[2]
+                    + (C_HALL_SKY_MID[2] - C_HALL_SKY_TOP[2]) * t
+                ),
+            )
+            pygame.draw.line(low, col, (wx, wy), (wx + win_w - 1, wy))
+
+        sun_y = win_top + int(win_h * 0.70)
+        pygame.draw.circle(
+            low, C_HALL_SUN_GLOW, (wx + win_w // 2, sun_y), max(3, win_w // 3)
+        )
+        mtn_y = win_top + int(win_h * 0.76)
+        pygame.draw.polygon(
+            low,
+            C_HALL_MTN,
+            [
+                (wx, win_bot),
+                (wx + win_w // 2, mtn_y),
+                (wx + win_w, win_bot),
+            ],
+        )
+
+        pygame.draw.rect(
+            low, C_OUTLINE, (wx - 2, win_top - 2, win_w + 4, win_h + 4), 1
+        )
+        pygame.draw.rect(
+            low, C_HALL_PILLAR_HI, (wx - 1, win_top - 1, win_w + 2, 1)
+        )
+        pygame.draw.rect(
+            low, C_HALL_PILLAR_HI, (wx - 1, win_bot, win_w + 2, 2)
+        )
+
+        bx = wx + win_w // 2
+        bw = max(4, win_w // 2)
+        bh = max(4, min(win_h - 3, int(win_h * 0.55)))
+        pygame.draw.rect(
+            low, C_OUTLINE, (bx - bw // 2 - 1, win_top, bw + 2, bh + 2)
+        )
+        pygame.draw.rect(
+            low, C_HALL_BANNER_RED, (bx - bw // 2, win_top + 1, bw, bh)
+        )
+        pygame.draw.polygon(
+            low,
+            C_HALL_BANNER_RED,
+            [
+                (bx - bw // 2, win_top + bh + 1),
+                (bx + bw // 2, win_top + bh + 1),
+                (bx, win_top + bh + 3),
+            ],
+        )
+        pygame.draw.line(
+            low,
+            C_HALL_BANNER_TRIM,
+            (bx - bw // 2, win_top + 1),
+            (bx + bw // 2, win_top + 1),
+            1,
+        )
+
+    for px in (
+        side_w - 2,
+        int(inner_x + slot_w) - 2,
+        int(inner_x + slot_w * 2) - 2,
+        pw - side_w - 2,
+    ):
+        pygame.draw.rect(low, C_OUTLINE, (px - 1, 0, 5, p_ground))
+        pygame.draw.rect(low, C_HALL_PILLAR_MID, (px, 0, 3, p_ground))
+        pygame.draw.rect(low, C_HALL_PILLAR_HI, (px, 0, 1, p_ground))
+
+    for lx in (
+        max(3, side_w // 2),
+        side_w + 3,
+        pw - side_w - 4,
+        min(pw - 4, pw - side_w // 2),
+    ):
+        ly = max(8, int(p_ground * 0.45))
+        _draw_8bit_hall_lantern(low, lx, ly, radius=4)
+
+    for tx in (pw // 4, (pw * 3) // 4):
+        pygame.draw.line(low, C_OUTLINE, (tx, 0), (tx, 4), 1)
+        _draw_8bit_hall_lantern(low, tx, 6, radius=3)
+
+    carpet_w = max(36, int(pw * 0.56))
+    carpet_x = pw // 2 - carpet_w // 2
+    carpet_h = max(4, min(8, max(4, (ph - p_ground) // 2)))
+    pygame.draw.rect(
+        low, C_OUTLINE, (carpet_x - 1, p_ground - 2, carpet_w + 2, carpet_h + 2)
+    )
+    pygame.draw.rect(
+        low, C_HALL_CARPET_RED, (carpet_x, p_ground - 1, carpet_w, carpet_h)
+    )
+    pygame.draw.rect(
+        low,
+        C_HALL_CARPET_DARK,
+        (carpet_x + 2, p_ground, carpet_w - 4, max(1, carpet_h - 2)),
+        1,
+    )
+    pygame.draw.rect(
+        low,
+        C_HALL_CARPET_LIT,
+        (pw // 2 - 5, p_ground - 1, 10, max(2, carpet_h - 1)),
+    )
+
+    floor_top = p_ground + carpet_h - 1
+    pygame.draw.rect(
+        low, C_HALL_FLOOR_DARK, (0, floor_top, pw, max(2, ph - floor_top))
+    )
+    for fy in range(p_ground, ph, 3):
+        pygame.draw.line(low, C_OUTLINE, (0, fy), (pw, fy), 1)
+        for fx in range(0, pw, 8):
+            if (
+                carpet_x - 4 <= fx <= carpet_x + carpet_w + 4
+                and fy < p_ground + carpet_h + 6
+            ):
+                pygame.draw.rect(low, C_HALL_FLOOR_REFL, (fx + 1, fy + 1, 3, 1))
+            elif (fx // 8 + fy // 3) % 2 == 0:
+                pygame.draw.rect(low, C_HALL_FLOOR_MID, (fx + 1, fy + 1, 3, 1))
+            pygame.draw.line(
+                low, C_OUTLINE, (fx, fy), (fx, min(ph - 1, fy + 2)), 1
+            )
+
+    return pygame.transform.scale(low, (scene_w, scene_h))
 
 
 def build_procedural_8bit_menu_armory(
@@ -809,5 +1129,165 @@ def build_procedural_8bit_ocean(
     pygame.draw.rect(
         low, C_CLIFF_MID, (0, p_ground + 2, pw, ph - (p_ground + 2))
     )
+
+    return pygame.transform.scale(low, (scene_w, scene_h))
+
+
+def _draw_8bit_dead_tree(
+    low: pygame.Surface,
+    tx: int,
+    base_y: int,
+    height_px: int,
+    scale: float = 1.0,
+    rng: random.Random | None = None,
+) -> None:
+    pw = low.get_width()
+    ph = low.get_height()
+    trunk_w = max(2, int(round(3 * scale)))
+    top_y = max(4, base_y - height_px)
+    fork_y = top_y + max(5, int(height_px * 0.42))
+
+    pygame.draw.rect(
+        low,
+        C_SPFOREST_TREE,
+        (tx - trunk_w // 2, fork_y, trunk_w, max(2, base_y - fork_y)),
+    )
+    pygame.draw.line(
+        low,
+        C_SPFOREST_TREE,
+        (tx, fork_y + 2),
+        (tx - max(3, int(round(6 * scale))), top_y + 3),
+        max(1, trunk_w - 1),
+    )
+    pygame.draw.line(
+        low,
+        C_SPFOREST_TREE,
+        (tx, fork_y + 1),
+        (tx + max(3, int(round(6 * scale))), top_y + 2),
+        max(1, trunk_w - 1),
+    )
+    pygame.draw.line(
+        low,
+        C_SPFOREST_TREE,
+        (tx, fork_y),
+        (tx + rng.randint(-2, 2) if rng else tx, top_y),
+        max(1, trunk_w - 1),
+    )
+
+    branch_span = max(4, int(round(7 * scale)))
+    for side in (-1, 1):
+        bx = tx + side * branch_span
+        by = fork_y + max(2, int(height_px * 0.14))
+        pygame.draw.line(low, C_SPFOREST_TREE, (tx, by), (bx, by - 4), 1)
+        pygame.draw.line(
+            low, C_SPFOREST_TREE, (bx, by - 4), (bx + side * 2, by - 7), 1
+        )
+
+    if rng is not None and rng.random() < 0.28:
+        eye_y = min(base_y - 4, fork_y + rng.randint(1, 5))
+        if 1 <= tx - 1 and tx + 1 < pw and 0 <= eye_y < ph:
+            low.set_at((tx - 1, eye_y), C_SPFOREST_GLOW)
+            low.set_at((tx + 1, eye_y), C_SPFOREST_GLOW)
+
+
+def build_procedural_8bit_night_forest(
+    scene_w: int, scene_h: int, ground_y: int, pixel_size: int = 4
+) -> pygame.Surface:
+    pw = max(240, scene_w // pixel_size)
+    ph = max(90, scene_h // pixel_size)
+    p_ground = max(20, int(round(ground_y / pixel_size)))
+
+    low = pygame.Surface((pw, ph))
+    rng = random.Random(717769)
+
+    horizon_y = max(16, int(p_ground * 0.72))
+    for y in range(horizon_y):
+        t = y / max(1, horizon_y - 1)
+        if t < 0.55:
+            k = t / 0.55
+            col = (
+                int(
+                    C_SPFOREST_SKY_TOP[0]
+                    + (C_SPFOREST_SKY_MID[0] - C_SPFOREST_SKY_TOP[0]) * k
+                ),
+                int(
+                    C_SPFOREST_SKY_TOP[1]
+                    + (C_SPFOREST_SKY_MID[1] - C_SPFOREST_SKY_TOP[1]) * k
+                ),
+                int(
+                    C_SPFOREST_SKY_TOP[2]
+                    + (C_SPFOREST_SKY_MID[2] - C_SPFOREST_SKY_TOP[2]) * k
+                ),
+            )
+        else:
+            k = (t - 0.55) / 0.45
+            col = (
+                int(
+                    C_SPFOREST_SKY_MID[0]
+                    + (C_SPFOREST_SKY_HOR[0] - C_SPFOREST_SKY_MID[0]) * k
+                ),
+                int(
+                    C_SPFOREST_SKY_MID[1]
+                    + (C_SPFOREST_SKY_HOR[1] - C_SPFOREST_SKY_MID[1]) * k
+                ),
+                int(
+                    C_SPFOREST_SKY_MID[2]
+                    + (C_SPFOREST_SKY_HOR[2] - C_SPFOREST_SKY_MID[2]) * k
+                ),
+            )
+        pygame.draw.line(low, col, (0, y), (pw, y))
+
+    for _ in range(max(70, pw // 3)):
+        sx = rng.randint(1, pw - 2)
+        sy = rng.randint(1, max(4, horizon_y - 4))
+        low.set_at(
+            (sx, sy),
+            C_STAR_WHITE if rng.random() < 0.8 else C_SPFOREST_MOON_CORE,
+        )
+
+    moon_x = max(22, int(pw * 0.16))
+    moon_y = max(10, int(horizon_y * 0.30))
+    moon_r = max(4, min(8, ph // 20))
+    pygame.draw.circle(low, C_SPFOREST_MOON_GLOW, (moon_x, moon_y), moon_r + 3)
+    pygame.draw.circle(low, C_SPFOREST_MOON_CORE, (moon_x, moon_y), moon_r)
+
+    far_base = max(14, int(horizon_y * 0.78))
+    for x in range(0, pw, 2):
+        h_wave = math.sin(x * 0.045) * 4.0 + math.cos(x * 0.019) * 3.0
+        hy = min(p_ground, int(far_base - h_wave))
+        pygame.draw.rect(
+            low, C_SPFOREST_HILL_FAR, (x, hy, 2, max(1, p_ground - hy))
+        )
+
+    mid_base = max(18, int(horizon_y * 0.92))
+    for x in range(0, pw, 2):
+        h_wave = math.cos(x * 0.036 + 0.7) * 3.5 + math.sin(x * 0.015) * 2.5
+        hy = min(p_ground, int(mid_base - h_wave))
+        pygame.draw.rect(
+            low, C_SPFOREST_HILL_MID, (x, hy, 2, max(1, p_ground - hy))
+        )
+
+    tree_step = max(22, pw // 24)
+    for idx, tx in enumerate(range(10, pw - 8, tree_step)):
+        jx = tx + rng.randint(-4, 4)
+        tree_h = rng.randint(14, max(18, int(p_ground * 0.56)))
+        t_scale = 0.85 if idx % 3 == 0 else (1.15 if idx % 4 == 0 else 1.0)
+        _draw_8bit_dead_tree(low, jx, p_ground, tree_h, scale=t_scale, rng=rng)
+
+    for x in range(0, pw, 2):
+        ridge = abs(math.sin(x * 0.042 + 0.4)) * 3.5
+        ry = min(ph - 2, max(1, p_ground - int(ridge)))
+        pygame.draw.rect(
+            low, C_SPFOREST_HILL_NEAR, (x, ry, 2, max(2, ph - ry))
+        )
+
+    pygame.draw.rect(
+        low, C_SPFOREST_GROUND_DARK, (0, p_ground, pw, max(2, ph - p_ground))
+    )
+
+    for _ in range(max(18, pw // 14)):
+        gx = rng.randint(4, pw - 5)
+        gy = rng.randint(max(6, p_ground - 12), min(ph - 2, p_ground + 6))
+        low.set_at((gx, gy), C_SPFOREST_GLOW)
 
     return pygame.transform.scale(low, (scene_w, scene_h))
